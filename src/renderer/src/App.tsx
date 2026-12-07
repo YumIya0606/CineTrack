@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import TopBar from './components/TopBar'
 import CommandPalette from './components/CommandPalette'
 import BulkAddModal from './components/BulkAddModal'
@@ -138,7 +138,7 @@ export default function App() {
   }, [setCommandOpen, setBulkOpen, setSettingsOpen, setShortcutsOpen, setView, detailItem, closeDetail, commandOpen, shortcutsOpen])
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-canvas">
+    <div data-view={view} className="relative h-full w-full overflow-hidden bg-canvas">
       {/* Ambient backdrop — slow-drifting aurora blobs + grain keep the flat UI alive */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="aurora-blob absolute -left-[10%] -top-[15%] h-[55vh] w-[55vh] animate-[drift_26s_ease-in-out_infinite] rounded-full bg-gold/[0.07] blur-[90px]" />
@@ -155,23 +155,27 @@ export default function App() {
         className="relative h-full overflow-y-auto pt-[84px]"
         style={{ paddingBottom: '7.5rem' }}
       >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={view}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          >
-            {view === 'home' && <HomeView />}
-            {view === 'discover' && <DiscoverView />}
-            {view === 'board' && <StatusBoardView />}
-            {view === 'library' && <LibraryView />}
-            {view === 'watchlist' && <WatchlistView />}
-            {view === 'lists' && <ListsView />}
-            {view === 'stats' && <StatsView />}
-          </motion.div>
-        </AnimatePresence>
+        {/*
+          No AnimatePresence mode="wait" here. It held the outgoing view until
+          its exit animation finished, and with React 19 + framer-motion 12
+          that completion sometimes never arrived: the nav pill moved, the
+          store said "board", and the content stayed on Home. Keying the
+          wrapper remounts instantly and still gives each view its entrance.
+        */}
+        <motion.div
+          key={view}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {view === 'home' && <HomeView />}
+          {view === 'discover' && <DiscoverView />}
+          {view === 'board' && <StatusBoardView />}
+          {view === 'library' && <LibraryView />}
+          {view === 'watchlist' && <WatchlistView />}
+          {view === 'lists' && <ListsView />}
+          {view === 'stats' && <StatsView />}
+        </motion.div>
       </main>
 
       <TopBar />

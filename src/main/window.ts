@@ -7,6 +7,11 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 const isDev = !app.isPackaged
 
+// Verification runs (screenshot/UI harnesses) must never pop a window over the
+// user's desktop or steal focus. Off-screen + showInactive keeps the compositor
+// painting so capturePage() still returns real frames.
+const isHeadless = process.env.CINETRACK_HEADLESS === '1'
+
 export function createWindow(): BrowserWindow {
   // Packaged builds ship the icon through extraResources; the repo path is
   // only correct while running from source.
@@ -37,6 +42,12 @@ export function createWindow(): BrowserWindow {
   })
 
   win.on('ready-to-show', () => {
+    if (isHeadless) {
+      win.setSkipTaskbar(true)
+      win.setBounds({ x: -32000, y: -32000, width: 1440, height: 900 })
+      win.showInactive()
+      return
+    }
     win.show()
     if (isDev) win.webContents.openDevTools({ mode: 'detach' })
   })

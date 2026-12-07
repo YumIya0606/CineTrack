@@ -75,7 +75,13 @@ import {
   removeFromCollection,
   collectionsForItem
 } from '../db/collections'
-import { logViewing, listViewings } from '../db/viewings'
+import {
+  logViewing,
+  listViewings,
+  setCompletion,
+  updateViewing,
+  deleteViewing
+} from '../db/viewings'
 import { bulkAddToLibrary, backfillRuntimes, enrichCatalogRow, enrichForLibraryRow } from '../db/bulk'
 import { queryBoard } from '../db/board'
 import {
@@ -480,6 +486,13 @@ export function registerIpcHandlers(): void {
     logViewing(libraryId, watchedAt)
   )
   ipcMain.handle(IPC.LIBRARY_VIEWINGS, (_e, libraryId: number) => listViewings(libraryId))
+  ipcMain.handle(IPC.LIBRARY_SET_COMPLETION, (_e, libraryId: number, watchedAt: string) =>
+    setCompletion(libraryId, watchedAt)
+  )
+  ipcMain.handle(IPC.LIBRARY_UPDATE_VIEWING, (_e, viewingId: number, watchedAt: string) =>
+    updateViewing(viewingId, watchedAt)
+  )
+  ipcMain.handle(IPC.LIBRARY_DELETE_VIEWING, (_e, viewingId: number) => deleteViewing(viewingId))
 
   /* ---------- Notifications ---------- */
   ipcMain.handle(IPC.NOTIFICATIONS_LIST, (): NotificationItem[] => listPendingNotifications())

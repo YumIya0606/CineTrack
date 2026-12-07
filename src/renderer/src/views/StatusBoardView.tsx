@@ -8,6 +8,7 @@ import { statusColorDot, progressOf } from '@shared/status'
 import StatusPill, { formatShortMinutes } from '../components/StatusPill'
 import ProceduralPoster from '../components/ProceduralPoster'
 import { BoardRowsSkeleton } from '../components/Skeleton'
+import { BulkCompleteDialog } from '../components/BulkCompleteDialog'
 import type {
   BoardFilters,
   BoardResult,
@@ -41,12 +42,30 @@ const GROUPS: { id: GroupBy; label: string }[] = [
 
 const RATING_FLOOR = [0, 6, 8, 9]
 
+function toDateInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function fromDateInput(val: string): string {
+  const [y, m, d] = val.split('-').map(Number)
+  return new Date(y ?? 2020, (m ?? 1) - 1, d ?? 1, 12, 0, 0).toISOString()
+}
+
+function todayInput(): string {
+  return toDateInput(new Date().toISOString())
+}
+
 export default function StatusBoardView() {
   const setCommandOpen = useUI(s => s.setCommandOpen)
   const openDetail = useUI(s => s.openDetail)
   const statuses = useStatuses(s => s.statuses)
   const library = useData(s => s.library)
   const bulkUpdateStatus = useData(s => s.bulkUpdateStatus)
+  const loadLibrary = useData(s => s.loadLibrary)
+  const loadStats = useData(s => s.loadStats)
 
   const [data, setData] = useState<BoardResult | null>(null)
   const [loading, setLoading] = useState(true)
@@ -66,6 +85,7 @@ export default function StatusBoardView() {
   const [query, setQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkCompleteOpen, setBulkCompleteOpen] = useState(false)
 
   // A status can be deleted in Settings while this view is mounted. Drop the
   // dead key instead of querying for a status that no longer exists.
@@ -153,9 +173,33 @@ export default function StatusBoardView() {
 
   const applyBulkStatus = async (status: WatchStatus) => {
     if (!selectedIds.size || bulkBusy) return
+    if (status === 'completed') {
+      setBulkCompleteOpen(true)
+      return
+    }
     setBulkBusy(true)
     try {
       await bulkUpdateStatus([...selectedIds], status)
+      setSelectedIds(new Set())
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const applyBulkCompletion = async (iso: string) => {
+    if (!selectedIds.size) return
+    setBulkBusy(true)
+    try {
+      const queue = [...selectedIds]
+      const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+        while (queue.length) {
+          const id = queue.shift()!
+          await api.library.setCompletion(id, iso)
+        }
+      })
+      await Promise.all(workers)
+      await loadLibrary()
+      await loadStats()
       setSelectedIds(new Set())
     } finally {
       setBulkBusy(false)
@@ -449,6 +493,14 @@ export default function StatusBoardView() {
       </AnimatePresence>
 
       {/* Error */}
+      {bulkCompleteOpen && (
+        <BulkCompleteDialog
+          count={selectedIds.size}
+          onClose={() => setBulkCompleteOpen(false)}
+          onConfirm={applyBulkCompletion}
+        />
+      )}
+
       {error && (
         <div className="mb-4 rounded-xl border border-crimson/30 bg-crimson/10 px-4 py-3 text-xs text-crimson-soft">
           Could not load the board: {error}
@@ -579,7 +631,12 @@ function BoardRowItem({
 }) {
   const statuses = useStatuses(s => s.statuses)
   const updateItem = useData(s => s.updateItem)
+  const loadLibrary = useData(s => s.loadLibrary)
+  const loadStats = useData(s => s.loadStats)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [completionOpen, setCompletionOpen] = useState(false)
+  const [completionDate, setCompletionDate] = useState('')
+  const [completionBusy, setCompletionBusy] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -591,10 +648,37 @@ function BoardRowItem({
     return () => document.removeEventListener('mousedown', onDown)
   }, [menuOpen])
 
+  useEffect(() => {
+    if (!completionOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setCompletionOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [completionOpen])
+
   const progress = progressOf(row)
   const setStatus = async (s: WatchStatus) => {
     setMenuOpen(false)
+    if (s === 'completed') {
+      setCompletionDate(toDateInput(row.watchedAt) || todayInput())
+      setCompletionOpen(true)
+      return
+    }
     await updateItem(row.libraryId, { status: s })
+  }
+
+  const saveCompletion = async () => {
+    if (!completionDate || completionBusy) return
+    setCompletionBusy(true)
+    try {
+      await api.library.setCompletion(row.libraryId, fromDateInput(completionDate))
+      await loadLibrary()
+      await loadStats()
+      setCompletionOpen(false)
+    } finally {
+      setCompletionBusy(false)
+    }
   }
 
   return (
@@ -726,6 +810,16 @@ function BoardRowItem({
             </span>
           ) : null}
         </button>
+        {row.watchedAt && (
+          <div className="mt-1 text-center text-[9px] text-ink-dim">
+            {row.status === 'completed' ? 'Done' : 'Watched'}{' '}
+            {new Date(row.watchedAt).toLocaleDateString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric'
+            })}
+          </div>
+        )}
         <AnimatePresence>
           {menuOpen && (
             <motion.div
@@ -754,6 +848,55 @@ function BoardRowItem({
           )}
         </AnimatePresence>
       </div>
+
+      {completionOpen && (
+        <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-xl border border-gold/30 bg-surface-2/95 p-3 text-left shadow-xl backdrop-blur-xl">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-gold">
+            When did you finish it?
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setCompletionDate(todayInput())}
+              className="rounded-lg border border-gold/40 bg-gold/15 px-2 py-1 text-[10.5px] font-medium text-gold"
+            >
+              Today
+            </button>
+            <button
+              onClick={() =>
+                setCompletionDate(toDateInput(new Date(Date.now() - 86400000).toISOString()))
+              }
+              className="rounded-lg border border-line bg-surface px-2 py-1 text-[10.5px] text-ink-soft hover:border-gold/40 hover:text-ink"
+            >
+              Yesterday
+            </button>
+            <input
+              type="date"
+              value={completionDate}
+              max={todayInput()}
+              onChange={e => setCompletionDate(e.target.value)}
+              className="no-drag rounded-lg border border-line bg-surface px-2 py-1 text-[10.5px] text-ink-soft focus:border-gold focus:outline-none"
+            />
+          </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-ink-dim">
+            Updates the latest completion instead of adding a duplicate.
+          </p>
+          <div className="mt-2.5 flex justify-end gap-1.5">
+            <button
+              onClick={() => setCompletionOpen(false)}
+              className="rounded-md border border-line bg-surface px-2 py-1 text-[10px] text-ink-soft"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={saveCompletion}
+              disabled={!completionDate || completionBusy}
+              className="rounded-md border border-gold/50 bg-gold/20 px-2.5 py-1 text-[10px] font-semibold text-gold disabled:opacity-40"
+            >
+              {completionBusy ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

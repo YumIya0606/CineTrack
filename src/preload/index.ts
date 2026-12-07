@@ -129,6 +129,12 @@ const api = {
       ipcRenderer.invoke(IPC.LIBRARY_LOG_VIEWING, libraryId, watchedAt),
     viewings: (libraryId: number): Promise<ViewingEntry[]> =>
       ipcRenderer.invoke(IPC.LIBRARY_VIEWINGS, libraryId),
+    setCompletion: (libraryId: number, watchedAt: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.LIBRARY_SET_COMPLETION, libraryId, watchedAt),
+    updateViewing: (viewingId: number, watchedAt: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.LIBRARY_UPDATE_VIEWING, viewingId, watchedAt),
+    deleteViewing: (viewingId: number): Promise<void> =>
+      ipcRenderer.invoke(IPC.LIBRARY_DELETE_VIEWING, viewingId),
     bulkAdd: (
       items: CatalogItem[],
       status: WatchStatus,

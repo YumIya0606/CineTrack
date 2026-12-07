@@ -124,6 +124,9 @@ export interface CineTrackApi {
     importImdb: () => Promise<{ imported: number; skipped: number }>
     logViewing: (libraryId: number, watchedAt?: string) => Promise<void>
     viewings: (libraryId: number) => Promise<ViewingEntry[]>
+    setCompletion: (libraryId: number, watchedAt: string) => Promise<void>
+    updateViewing: (viewingId: number, watchedAt: string) => Promise<void>
+    deleteViewing: (viewingId: number) => Promise<void>
     bulkAdd: (
       items: CatalogItem[],
       status: WatchStatus,

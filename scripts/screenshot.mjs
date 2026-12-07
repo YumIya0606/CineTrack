@@ -31,7 +31,26 @@ const HEIGHT = Number(process.env.SHOT_H || 1000)
 // copy of the library, so "12 titles" drifted to 30, then 60, and the stats
 // screenshots quietly stopped matching the seed.
 const PROFILE = join(ROOT, '.screenshot-profile')
-rmSync(PROFILE, { recursive: true, force: true })
+// A previous run can still hold the SQLite file for a few seconds after its
+// window closes. Retry the wipe, and fail cleanly instead of letting Electron
+// pop its "A JavaScript error occurred in the main process" dialog.
+for (let attempt = 1; attempt <= 12; attempt++) {
+  try {
+    rmSync(PROFILE, { recursive: true, force: true })
+    break
+  } catch (err) {
+    if (attempt === 12) {
+      console.error(
+        'Cannot reset .screenshot-profile: another CineTrack/screenshot process is still using it. Close that process and run again.'
+      )
+      app.exit(1)
+      process.exit(1)
+    }
+    // Synchronous sleep: this runs before app.whenReady(), so there is no
+    // event loop to await on yet.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+  }
+}
 app.setPath('userData', PROFILE)
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -153,6 +172,14 @@ async function run() {
     win = BrowserWindow.getAllWindows()[0] ?? null
   }
   if (!win) throw new Error('app window never appeared')
+  // Belt and braces: keep the harness off-screen even if the main process was
+  // launched without CINETRACK_HEADLESS, and never focus the window.
+  win.setSkipTaskbar(true)
+  win.setBounds({ x: -32000, y: -32000, width: WIDTH, height: HEIGHT })
+  win.showInactive()
+  // CDP input uses CSS pixels, so it does not need the devicePixelRatio dance
+  // that sendInputEvent's DIP coordinates do.
+  win.webContents.debugger.attach('1.3')
 
   const dbPath = join(app.getPath('userData'), 'data', 'cinetrack.db')
   if (!existsSync(dbPath)) throw new Error('db missing at ' + dbPath)
@@ -282,7 +309,6 @@ const shoot = async (name, wait = 4000) => {
       // Nudge the compositor, then try again.
       win.webContents.invalidate()
       win.showInactive()
-      win.focus()
       await sleep(900)
       img = await win.webContents.capturePage()
     }
@@ -302,13 +328,27 @@ const shoot = async (name, wait = 4000) => {
   }
 
   const clickTab = async label => {
-    const ok = await js(`(() => {
-      const b = [...document.querySelectorAll('button')]
-        .find(x => x.textContent.trim() === ${JSON.stringify(label)});
-      if (b) { b.click(); return true } return false
-    })()`)
-    if (!ok) console.warn('  ! tab not found:', label)
-    await sleep(1000)
+    // Keyboard shortcuts are the most reliable way to switch views in the
+    // harness: physical click coordinates depend on DPR and window placement,
+    // which made screenshots of Board sometimes capture Home instead.
+    const code = {
+      Home: 'Digit1', Discover: 'Digit2', Board: 'Digit3', Library: 'Digit4',
+      Watchlist: 'Digit5', Lists: 'Digit6', Stats: 'Digit7'
+    }[label]
+    if (!code) {
+      console.warn('  ! tab not found:', label)
+      return
+    }
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: ${JSON.stringify(code)}, bubbles: true }))`)
+    await sleep(1200)
+    if (process.env.SHOT_DEBUG_TABS === '1') {
+      const dbg = await js(`({
+        active: [...document.querySelectorAll('button')].filter(b => b.className.includes('text-canvas')).map(b => b.textContent.trim()),
+        heading: [...document.querySelectorAll('h1')].map(h => h.textContent.trim()),
+        dataView: document.querySelector('[data-view]')?.getAttribute('data-view')
+      })`)
+      console.log('  tab', label, JSON.stringify(dbg))
+    }
   }
 
   const clickText = async (text, wait = 1200) => {
@@ -328,6 +368,19 @@ const shoot = async (name, wait = 4000) => {
       if (b) b.click(); return !!b;
     })()`)
     await sleep(1000)
+  }
+
+  // Off-screen windows throttle requestAnimationFrame, and framer-motion's
+  // slide-in sidebar would still be parked at x:100% in every capture. Pin the
+  // finished state for the screenshot only; the real UI is untouched.
+  const revealAside = async () => {
+    await js(`(() => {
+      document.querySelectorAll('aside').forEach(a => {
+        a.style.transform = 'none';
+        a.style.opacity = '1';
+        a.style.transition = 'none';
+      });
+    })()`)
   }
 
   const openDetail = async title => {
@@ -352,6 +405,8 @@ const shoot = async (name, wait = 4000) => {
       console.warn('  ! title not clickable:', title, JSON.stringify(near))
     }
     await sleep(3000)
+    await revealAside()
+    await sleep(300)
     return ok
   }
 
@@ -376,6 +431,38 @@ const goHome = async view => {
 console.log('\n--- detail panels ---')
 await goHome('Board')
 await openDetail('Breaking Bad'); await shoot('08-detail-series', 7000)
+
+// Completion UI must open inside the sidebar, not as a centered modal.
+const inlineOpened = await js(`(() => {
+  const b = [...document.querySelectorAll('aside button')].find(x => x.textContent.trim() === 'Completed');
+  if (b) { b.click(); return true } return false;
+})()`)
+if (inlineOpened) {
+  await sleep(700)
+  await revealAside()
+  await shoot('08b-completion-inline', 600)
+  const placement = await js(`(() => {
+    const aside = document.querySelector('aside');
+    const modal = [...document.querySelectorAll('div')].some(
+      d => typeof d.className === 'string' && d.className.includes('z-[75]')
+    );
+    return {
+      asideCount: document.querySelectorAll('aside').length,
+      inSidebar: !!aside && aside.innerText.includes('When did you finish it?'),
+      centeredModal: modal,
+      asideText: aside ? aside.innerText.slice(0, 500) : null
+    };
+  })()`)
+  console.log('inline completion', JSON.stringify(placement))
+  await js(`(() => {
+    const b = [...document.querySelectorAll('aside button')].find(x => x.textContent.trim() === 'Cancel');
+    if (b) b.click();
+    return !!b;
+  })()`)
+  await sleep(400)
+} else {
+  console.warn('  ! sidebar Completed control not found')
+}
 
 console.log('\n--- person drill-down from cast ---')
 const castOpened = await js(`(() => {

@@ -71,6 +71,8 @@ export default function DetailPanel() {
   const updateItem = useData(s => s.updateItem)
   const removeItem = useData(s => s.removeItem)
   const logEpisode = useData(s => s.logEpisode)
+  const loadLibrary = useData(s => s.loadLibrary)
+  const loadStats = useData(s => s.loadStats)
   const library = useData(s => s.library)
   const statusPalette = useStatuses(s => s.statuses)
 
@@ -90,6 +92,11 @@ export default function DetailPanel() {
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [collectionId, setCollectionId] = useState<number | null>(null)
   const [keyword, setKeyword] = useState<KeywordRef | null>(null)
+  /** Inline completion history, kept in the sidebar instead of a modal. */
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [editingViewingId, setEditingViewingId] = useState<number | null>(null)
+  const [editViewingVal, setEditViewingVal] = useState('')
+  const [confirmDeleteViewingId, setConfirmDeleteViewingId] = useState<number | null>(null)
   const [studio, setStudio] = useState<StudioRef | null>(null)
   const loadCollections = useCollections(s => s.loadCollections)
   const bumpItems = useCollections(s => s.bumpItems)
@@ -243,12 +250,21 @@ export default function DetailPanel() {
   const voteAverage = item.voteAverage
   const libraryId = inLibrary?.libraryId
 
+  /** Opens the in-sidebar date picker, the same place it has always lived. */
+  const openWatchDate = (mode: 'status' | 'viewing') => {
+    const latest = viewings[0]?.watchedAt ?? inLibrary?.watchedAt ?? null
+    setDateVal(mode === 'status' ? toDateInput(latest) || todayInput() : todayInput())
+    setDatePrompt({ mode })
+    setHistoryOpen(true)
+    setEditingViewingId(null)
+    setConfirmDeleteViewingId(null)
+  }
+
   const handleSaveStatus = async (s: WatchStatus) => {
-    // "Completed" is worth remembering precisely — ask which day it happened
-    // (with a Today shortcut) rather than silently stamping "now".
+    // Completed opens the sidebar date picker; saving it edits the latest
+    // completion instead of cloning a new viewing on every click.
     if (s === 'completed') {
-      setDateVal(toDateInput(inLibrary?.watchedAt) || todayInput())
-      setDatePrompt({ mode: 'status' })
+      openWatchDate('status')
       return
     }
     setStatus(s)
@@ -309,10 +325,48 @@ export default function DetailPanel() {
   }
 
   /** Records a full viewing — the backbone of rewatch counts. */
-  const handleLogViewing = async () => {
+  const handleLogViewing = () => {
     if (!libraryId) return
-    setDateVal(todayInput())
-    setDatePrompt({ mode: 'viewing' })
+    openWatchDate('viewing')
+  }
+
+  /** Reloads the sidebar's own history after an edit or delete. */
+  const refreshViewings = async () => {
+    if (!libraryId) return
+    setViewings(await api.library.viewings(libraryId))
+    await loadLibrary()
+    await loadStats()
+  }
+
+  const saveViewingEdit = async (id: number) => {
+    if (!editViewingVal || dateBusy) return
+    setDateBusy(true)
+    try {
+      await api.library.updateViewing(id, fromDateInput(editViewingVal))
+      await refreshViewings()
+      setEditingViewingId(null)
+    } catch (err) {
+      console.error('[detail] could not edit viewing:', err)
+    } finally {
+      setDateBusy(false)
+    }
+  }
+
+  const removeViewing = async (id: number) => {
+    if (confirmDeleteViewingId !== id) {
+      setConfirmDeleteViewingId(id)
+      return
+    }
+    setDateBusy(true)
+    try {
+      await api.library.deleteViewing(id)
+      await refreshViewings()
+      setConfirmDeleteViewingId(null)
+    } catch (err) {
+      console.error('[detail] could not delete viewing:', err)
+    } finally {
+      setDateBusy(false)
+    }
   }
 
   /** Commits the date chosen in the watched-date prompt. */
@@ -330,10 +384,13 @@ const confirmDate = async () => {
       if (prompt.mode === 'status') {
         setStatus('completed')
         if (libraryId) {
-          await updateItem(libraryId, { status: 'completed', watchedAt: iso })
-          // Finishing a title is itself a viewing — log it against the history.
-          await api.library.logViewing(libraryId, iso)
+          // Edits the latest completion when one already exists, so correcting
+          // a date never adds a duplicate or bumps the rewatch count.
+          await api.library.setCompletion(libraryId, iso)
           setViewings(await api.library.viewings(libraryId))
+          setHistoryOpen(true)
+          await loadLibrary()
+          await loadStats()
         } else {
           await addItem(item as CatalogItem, 'completed')
           // addItem stamped watchedAt with "now"; correct it to the chosen day
@@ -569,11 +626,14 @@ const confirmDate = async () => {
                 )}
               </div>
 
-              {/* Rewatch history */}
+              {/* Completion history */}
               {libraryId && viewings.length > 0 && (
-                <div className="mt-4 flex items-center gap-2 text-[11px] text-ink-dim">
-                  <span className="font-semibold uppercase tracking-wider">
-                    {viewings.length} {viewings.length === 1 ? 'viewing' : 'viewings'}
+                <button
+                  onClick={() => setHistoryOpen(v => !v)}
+                  className="mt-4 flex w-full items-center gap-2 rounded-xl border border-line bg-surface/60 px-3 py-2 text-left text-[11px] text-ink-dim transition hover:border-gold/40 hover:text-ink-soft"
+                >
+                  <span className="font-semibold uppercase tracking-wider text-ink-soft">
+                    {viewings.length} {viewings.length === 1 ? 'completion' : 'completions'}
                   </span>
                   <span>·</span>
                   <span>
@@ -584,7 +644,8 @@ const confirmDate = async () => {
                       year: 'numeric'
                     })}
                   </span>
-                </div>
+                  <span className="ml-auto shrink-0 text-gold">Manage →</span>
+                </button>
               )}
 
               {overview && <p className="mt-5 text-sm leading-relaxed text-ink-soft">{overview}</p>}
@@ -832,6 +893,97 @@ const confirmDate = async () => {
                       {dateBusy ? 'Saving…' : 'Save date'}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {libraryId && historyOpen && (
+                <div className="mt-3 rounded-xl border border-line bg-surface/60 p-3">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-dim">
+                      Completion history
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-ink-dim">{viewings.length}</span>
+                      <button
+                        onClick={() => setHistoryOpen(false)}
+                        className="text-[10px] text-ink-dim transition hover:text-gold"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                  </div>
+
+                  {viewings.length === 0 ? (
+                    <p className="mt-2 text-[11px] text-ink-dim">
+                      No completion history yet. Saving a date records one.
+                    </p>
+                  ) : (
+                    <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {viewings.map(v => (
+                        <div
+                          key={v.id}
+                          className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5"
+                        >
+                          {editingViewingId === v.id ? (
+                            <>
+                              <input
+                                type="date"
+                                value={editViewingVal}
+                                max={todayInput()}
+                                onChange={e => setEditViewingVal(e.target.value)}
+                                className="no-drag min-w-0 flex-1 rounded-md border border-line bg-surface-2 px-2 py-1 text-[10.5px] text-ink-soft focus:border-gold focus:outline-none"
+                              />
+                              <button
+                                onClick={() => saveViewingEdit(v.id)}
+                                disabled={dateBusy || !editViewingVal}
+                                className="rounded-md border border-gold/50 bg-gold/15 px-2 py-1 text-[10px] font-semibold text-gold disabled:opacity-40"
+                              >
+                                Save
+                              </button>
+                              <button
+                                onClick={() => setEditingViewingId(null)}
+                                className="px-1.5 py-1 text-[10px] text-ink-dim hover:text-ink"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="flex-1 text-[11px] text-ink-soft">
+                                {new Date(v.watchedAt).toLocaleDateString(undefined, {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric'
+                                })}
+                              </span>
+                              <button
+                                onClick={() => {
+                                  setEditingViewingId(v.id)
+                                  setEditViewingVal(toDateInput(v.watchedAt))
+                                  setConfirmDeleteViewingId(null)
+                                }}
+                                title="Edit this date"
+                                className="rounded-md border border-line px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:border-gold/50 hover:text-gold"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => removeViewing(v.id)}
+                                title="Delete this history entry"
+                                className={
+                                  confirmDeleteViewingId === v.id
+                                    ? 'rounded-md border border-crimson/50 bg-crimson/10 px-1.5 py-0.5 text-[10px] font-semibold text-crimson'
+                                    : 'rounded-md border border-line px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:border-crimson/50 hover:text-crimson'
+                                }
+                              >
+                                {confirmDeleteViewingId === v.id ? 'Confirm?' : 'Delete'}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
