@@ -46,3 +46,6 @@ data/
 # throwaway UI verification profiles
 .verify/
 .verify-*/
+
+# Probe frames from live providers (verification scratch, not shipped)
+screenshots/providers/

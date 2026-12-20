@@ -18,6 +18,40 @@ describe('isStreamFrame', () => {
   it('recognizes subdomains of a provider host', () => {
     expect(isStreamFrame('https://cdn.vidlink.pro/movie/603')).toBe(true)
     expect(isStreamFrame('https://m.multiembed.mov/?video_id=603')).toBe(true)
+    expect(isStreamFrame('https://opensubs.vidfast.vc/rt/603/en')).toBe(true)
+  })
+
+  it('keeps both sides of every provider domain rotation', () => {
+    // Measured 2026-12-20: these 301 to the second host. A 301 inside the
+    // webview is a navigation, so the destination must be allowed or the
+    // player is cancelled mid-redirect and goes blank.
+    expect(isStreamFrame('https://vidfast.pro/movie/603')).toBe(true)
+    expect(isStreamFrame('https://vidfast.vc/movie/603')).toBe(true)
+    expect(isStreamFrame('https://vidcore.net/tv/1399/1/1')).toBe(true)
+    expect(isStreamFrame('https://vidcore.io/tv/1399/1/1')).toBe(true)
+    expect(isStreamFrame('https://vidsrc.me/embed/movie?imdb=tt1375666')).toBe(true)
+    expect(isStreamFrame('https://vidsrc.sh/embed/movie?imdb=tt1375666')).toBe(true)
+  })
+
+  it('accepts every source the watch modal can build', () => {
+    // Mirrors SOURCES in WatchModal.tsx: a source whose host is missing here
+    // loads its first document and then gets its player cancelled.
+    const tmdb = 693134
+    const urls = [
+      `https://vidlink.pro/movie/${tmdb}`,
+      `https://vixsrc.to/tv/1399/1/1`,
+      `https://vidcore.io/movie/${tmdb}`,
+      `https://vidup.to/tv/1399/1/1`,
+      `https://vidfast.vc/movie/${tmdb}`,
+      `https://multiembed.mov/?video_id=${tmdb}&tmdb=1`
+    ]
+    for (const u of urls) expect(isStreamFrame(u)).toBe(true)
+  })
+
+  it('blocks the popunder hosts these providers chain to', () => {
+    expect(isStreamFrame('https://tx.dollarsrasping.click/?pl=vidfast')).toBe(false)
+    expect(isStreamFrame('https://s10.histats.com/js15_as.js')).toBe(false)
+    expect(isStreamFrame('https://bblaa.com/ad/x')).toBe(false)
   })
 
   it('blocks the exact ad/tracker hosts the providers spawn', () => {

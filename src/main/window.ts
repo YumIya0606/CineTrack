@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell, nativeImage } from 'electron'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { isStreamFrame } from './stream-guard'
+import { hardenEmbedContents } from './embed-cleaner'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -116,6 +117,10 @@ export function guardEmbeddedContents(): void {
       contents.on('will-redirect', (e, url) => {
         if (!isStreamFrame(url)) e.preventDefault()
       })
+      // Third layer: strip the in-page clickjack overlays and fake play
+      // buttons the network blocker cannot see, because those bytes are the
+      // provider's own HTML. See embed-cleaner.ts.
+      hardenEmbedContents(contents)
     }
   })
 }

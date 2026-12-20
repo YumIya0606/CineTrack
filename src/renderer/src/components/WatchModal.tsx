@@ -28,22 +28,59 @@ interface WatchModalProps {
  * downloaded to disk. Availability varies by title and region, and providers
  * do go dark, so the user can switch sources if one fails.
  *
- * Kept deliberately short — every entry below is verified working end to end:
- *   - VidLink    — cleanest player, TMDB-id native, plays in-page. Default.
- *   - MultiEmbed — TMDB-id native, plays in-page. Reliable second choice.
- *   - VidLove    — TMDB-id native, and the only one verified to broadcast its
- *                 playback position over postMessage. That turns subtitle
- *                 timing from guesswork into exact, and makes watch time
- *                 measured rather than estimated. See lib/playerSync.ts.
+ * Order matters: the first entry is the default for every title. Every entry
+ * is TMDB-id native, so one id drives the whole picker — no IMDb lookup, no
+ * title search, no fuzzy match.
+ *
+ * Measured with scripts/probe-providers.mjs on 2026-12-20 (TMDB 693134, one
+ * click into the frame at 8 s, 20 s window). `media` = completed .m3u8/.mp4/.ts
+ * requests, `sync` = positional postMessage events, `ads` = requests the
+ * blocker cancelled:
+ *
+ *   source      media  sync  ads  frame
+ *   VidLink       0      0    5   player UI painted (click-gated, no sync)
+ *   VixSrc       20     16   25   playing
+ *   VidCore       7     12    4   playing
+ *   VidUp        12     12    4   playing
+ *   VidFast       6      0    9   playing (subtitles burnt in, dark scene)
+ *
+ * Sync matters twice: it makes subtitle timing exact instead of wall-clock,
+ * and it makes watch time measured instead of estimated (lib/playerSync.ts
+ * handles their flat {event,currentTime,duration} shape in its generic branch).
+ * Three of the five sync, so the Sync button is rarely needed.
+ *
+ * Ad surfaces were audited separately (scripts/audit-ads.mjs): VidFast, VixSrc
+ * and VidCore put no ad node in the DOM at all — their monetisation is the
+ * popunder, which the popup guard and the blocker already kill. So the cleaner
+ * has little to remove on the current set; it exists for providers that ship
+ * clickjack overlays, and stays out of the way otherwise.
+ *
+ * VidLink stays default: the only source whose UI is fully drawn before the
+ * click, so the user never sees a black rectangle with nothing to press.
  *
  * Removed after real-world testing:
  *   - SmashyStream / VidSrc — render the embed shell but the inner player
  *     never produces a frame, so the panel goes blank once the loading veil
- *     drops. Neither emits sync messages either.
+ *     drops. Neither emits sync messages either. vidsrc.me → vidsrc.sh is
+ *     still alive (HTTP 200, emits postMessage) but its player document is
+ *     cross-origin, so `will-navigate` cancels it — same blank-frame outcome.
+ *     If it is ever wanted, its player host has to be found and added to
+ *     STREAM_HOSTS in main/stream-guard.ts first.
  *   - StreamingNow — answers "Not found! This video doesn't exist." for both
  *     numeric TMDB ids and IMDb ids.
  *   - 2Embed — its embed does window.location.replace to a *detail* page (not
  *     a player) whenever it is the top-level frame, which a webview always is.
+ *   - VidLove — `player.vidlove.cc` no longer resolves (NXDOMAIN; vidlove.cc,
+ *     .pro, .net, .re, .to all dead). It was the only syncing source, and
+ *     VixSrc/VidCore/VidUp replace it with sync intact.
+ *   - VidNest / Flicky — 2 media requests and 3-7 ads, but the frame never
+ *     switches on (VidNest 3.3% lit, Flicky unreadable). Too unreliable to
+ *     offer as a button.
+ *   - 111Movies / VidBinge — HTTP 200, 0 media requests, 0% lit frame. Shells.
+ *   - MultiEmbed — its player refuses to initialise once its ad requests are
+ *     cancelled: 13 requests blocked, 0 media requests, 6% lit frame. A
+ *     provider that is only functional with ads enabled cannot live in this
+ *     app, whatever its catalogue.
  */
 const SOURCES = [
   {
@@ -53,18 +90,28 @@ const SOURCES = [
     tv: (id: number, s: number, e: number) => `https://vidlink.pro/tv/${id}/${s}/${e}`
   },
   {
-    id: 'multiembed',
-    label: 'MultiEmbed',
-    movie: (id: number) => `https://multiembed.mov/?video_id=${id}&tmdb=1`,
-    tv: (id: number, s: number, e: number) =>
-      `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}`
+    id: 'vixsrc',
+    label: 'VixSrc',
+    movie: (id: number) => `https://vixsrc.to/movie/${id}`,
+    tv: (id: number, s: number, e: number) => `https://vixsrc.to/tv/${id}/${s}/${e}`
   },
   {
-    id: 'vidlove',
-    label: 'VidLove',
-    movie: (id: number) => `https://player.vidlove.cc/embed/movie/${id}`,
-    tv: (id: number, s: number, e: number) =>
-      `https://player.vidlove.cc/embed/tv/${id}/${s}/${e}`
+    id: 'vidcore',
+    label: 'VidCore',
+    movie: (id: number) => `https://vidcore.io/movie/${id}`,
+    tv: (id: number, s: number, e: number) => `https://vidcore.io/tv/${id}/${s}/${e}`
+  },
+  {
+    id: 'vidup',
+    label: 'VidUp',
+    movie: (id: number) => `https://vidup.to/movie/${id}`,
+    tv: (id: number, s: number, e: number) => `https://vidup.to/tv/${id}/${s}/${e}`
+  },
+  {
+    id: 'vidfast',
+    label: 'VidFast',
+    movie: (id: number) => `https://vidfast.vc/movie/${id}`,
+    tv: (id: number, s: number, e: number) => `https://vidfast.vc/tv/${id}/${s}/${e}`
   }
 ]
 

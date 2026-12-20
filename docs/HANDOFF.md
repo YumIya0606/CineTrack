@@ -153,8 +153,14 @@ So the behaviour now splits by provider:
 
 | Provider | Sync source | Subtitle timing | Watch time |
 |---|---|---|---|
-| VidLove | postMessage | **exact** | **measured** |
-| VidLink, MultiEmbed | none (verified) | wall clock + one-click Sync | estimated from elapsed |
+| VixSrc, VidCore, VidUp | postMessage (`{event,currentTime,duration}`) | **exact** | **measured** |
+| VidLink, VidFast, MultiEmbed | none (probed 2026-12-20) | wall clock + one-click Sync | estimated from elapsed |
+
+VidLove was the only syncing source when this was written; `player.vidlove.cc`
+now returns NXDOMAIN and every alias (`vidlove.cc/.pro/.net/.re/.to`) is dead.
+`scripts/probe-providers.mjs` re-measures this per source: it counts completed
+media-segment requests, positional postMessage events, and requests the blocker
+cancelled, then captures a frame, so a replacement is chosen from evidence.
 
 The overlay's manual **Sync** button is still needed on the second row — that is
 the whole reason it exists — but on VidLove it reads "In sync" because there is
