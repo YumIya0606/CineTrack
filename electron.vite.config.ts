@@ -25,13 +25,16 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/preload/index.ts')
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          // Runs inside the provider <webview>: forwards the guest's
+          // postMessage playback state to the host (see preload/webview.ts).
+          webview: resolve(__dirname, 'src/preload/webview.ts')
         },
         output: {
           // Sandboxed preloads must be CommonJS; Electron's sandbox loader
           // cannot execute ESM ("Cannot use import statement outside a module").
           format: 'cjs',
-          entryFileNames: 'index.cjs',
+          entryFileNames: '[name].cjs',
           chunkFileNames: '[name].cjs'
         }
       }

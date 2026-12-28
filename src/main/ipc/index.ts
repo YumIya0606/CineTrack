@@ -1,4 +1,6 @@
 import { ipcMain, dialog, shell, app } from 'electron'
+import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { IPC } from '@shared/ipc'
 import type {
   MediaKind,
@@ -460,6 +462,17 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.SUBTITLES_STATS, () => cacheStats())
   ipcMain.handle(IPC.SUBTITLES_CLEAR, () => clearSubtitleCache())
   ipcMain.handle(IPC.SUBTITLES_PROVIDERS, () => providerStatus())
+
+  /**
+   * The preload the provider <webview> must load. Resolved in the main process
+   * because the sandboxed preload cannot require('path') or ('url') to work it
+   * out for itself, and a webview preload attribute has to be an absolute
+   * file:// URL. Sent sync: the renderer needs it before the first paint that
+   * contains the webview.
+   */
+  ipcMain.on('player:webview-preload', event => {
+    event.returnValue = pathToFileURL(join(__dirname, '../preload/webview.cjs')).href
+  })
 
   /**
    * Local subtitle import — the only route for Sinhala, whose sites (baiscope,

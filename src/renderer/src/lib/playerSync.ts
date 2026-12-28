@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Player synchronisation via postMessage.
@@ -36,6 +36,11 @@ export interface PlayerSync {
   duration: number | null
   /** False while paused, so the caller can stop accruing watch time. */
   playing: boolean
+  /**
+   * Feed a raw message in from somewhere other than `window` — the webview
+   * bridge. See the note on usePlayerSync.
+   */
+  push?: (raw: unknown) => void
 }
 
 export interface Normalized {
@@ -161,43 +166,50 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
   const live = useRef(state)
   live.current = state
 
+  /**
+   * The provider's webview is a separate document: the embeds postMessage to
+   * their own parent, which is inside the guest, not our renderer window. So
+   * `window.addEventListener('message')` below never sees a provider message —
+   * the payload arrives through the webview bridge as an IPC message instead
+   * (src/preload/webview.ts → ipc-message). Both paths land here.
+   */
+  const push = useCallback((raw: unknown) => {
+    const n = normalizePlayerMessage(raw)
+    if (!n) return
+
+    setState(prev => {
+      // Ignore a regression to zero — a provider that re-mounts briefly
+      // reports 0, and honouring that would yank the subtitle overlay to the
+      // top of the film for a frame.
+      const nextTime =
+        n.currentTime !== null && n.currentTime === 0 && prev.currentTime
+          ? prev.currentTime
+          : n.currentTime
+
+      const duration = n.duration && n.duration > 0 ? n.duration : prev.duration
+
+      const explicitPause = PAUSE_EVENTS.has(n.event)
+      const explicitPlay = PLAY_EVENTS.has(n.event)
+      const playing = explicitPause ? false : explicitPlay ? true : prev.playing
+
+      return {
+        synced: true,
+        source: n.source,
+        currentTime: nextTime,
+        duration,
+        playing
+      }
+    })
+  }, [])
+
   useEffect(() => {
     if (!target) return
-
-    const onMessage = (e: MessageEvent) => {
-      const n = normalizePlayerMessage(e.data)
-      if (!n) return
-
-      setState(prev => {
-        // Ignore a regression to zero — a provider that re-mounts briefly
-        // reports 0, and honouring that would yank the subtitle overlay to the
-        // top of the film for a frame.
-        const nextTime =
-          n.currentTime !== null && n.currentTime === 0 && prev.currentTime
-            ? prev.currentTime
-            : n.currentTime
-
-        const duration = n.duration && n.duration > 0 ? n.duration : prev.duration
-
-        const explicitPause = PAUSE_EVENTS.has(n.event)
-        const explicitPlay = PLAY_EVENTS.has(n.event)
-        const playing = explicitPause ? false : explicitPlay ? true : prev.playing
-
-        return {
-          synced: true,
-          source: n.source,
-          currentTime: nextTime,
-          duration,
-          playing
-        }
-      })
-    }
-
+    const onMessage = (e: MessageEvent) => push(e.data)
     target.addEventListener('message', onMessage)
     return () => target.removeEventListener('message', onMessage)
-  }, [target])
+  }, [target, push])
 
-  return state
+  return { ...state, push }
 }
 
 /**
@@ -227,13 +239,23 @@ export function useWallClock(running: boolean, startAt = 0): WallClock {
   const base = useRef<number>(startAt)
   const started = useRef<number>(Date.now())
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-  // Latest requested start, read only when the clock (re)starts running.
+  // Last value the clock reported. A pause (or a stall in the media requests
+  // that drive `running`) stops the clock; resuming has to continue from here,
+  // not from the original startAt or the caption would jump back to the 0:00
+  // anchor every time the user paused.
+  const lastKnown = useRef<number>(startAt)
   const requested = useRef<number>(startAt)
-  requested.current = startAt
+  const requestedChanged = useRef(false)
+  if (startAt !== requested.current) {
+    requested.current = startAt
+    requestedChanged.current = true
+  }
 
   const anchor = (seconds: number) => {
     base.current = seconds
     started.current = Date.now()
+    lastKnown.current = seconds
+    requestedChanged.current = false
     setPosition(seconds)
   }
 
@@ -241,11 +263,19 @@ export function useWallClock(running: boolean, startAt = 0): WallClock {
     if (!running) {
       if (timer.current) clearInterval(timer.current)
       timer.current = null
+      lastKnown.current = Math.max(
+        lastKnown.current,
+        base.current + (Date.now() - started.current) / 1000
+      )
       return
     }
-    anchor(requested.current)
+    // A fresh anchor (resume point arrived, or the user typed a time) wins over
+    // whatever the clock had; otherwise carry on from where it stopped.
+    anchor(requestedChanged.current ? requested.current : lastKnown.current)
     timer.current = setInterval(() => {
-      setPosition(base.current + (Date.now() - started.current) / 1000)
+      const p = base.current + (Date.now() - started.current) / 1000
+      lastKnown.current = p
+      setPosition(p)
     }, 250)
     return () => {
       if (timer.current) clearInterval(timer.current)

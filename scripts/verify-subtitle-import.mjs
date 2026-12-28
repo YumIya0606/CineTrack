@@ -75,6 +75,19 @@ async function main() {
   await sleep(9000)
 
   const js = code => win.webContents.executeJavaScript(code)
+
+  // The subtitle clock only runs while the player is fetching media segments
+  // (main/player-signals.ts). This episode is not playable on the provider in
+  // the throwaway profile, so emit the same IPC once a second instead.
+  let mediaTimer = null
+  const startMedia = () => {
+    if (mediaTimer) return
+    mediaTimer = setInterval(() => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('player:media-activity', { url: 'https://h/seg.ts', at: Date.now() })
+      }
+    }, 1000)
+  }
   const shoot = async name => {
     win.webContents.invalidate()
     await sleep(500)
@@ -172,6 +185,7 @@ async function main() {
   //    (no provider search involved).
   if (!(await openWatch())) throw new Error('could not reopen the watch modal')
 
+  startMedia()
   const cached = await js(`window.api.subtitles.cached(${tmdbId}, ${JSON.stringify(
     isSeries ? 'series' : 'movie'
   )}, 'si', ${season}, ${episode})`)

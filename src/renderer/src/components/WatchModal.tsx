@@ -246,7 +246,50 @@ export default function WatchModal({
   // those, elapsed time is the only signal available — which is exactly why the
   // overlay's manual Sync control still exists.
   const sync = usePlayerSync()
-  const wall = useWallClock(!!src && !loading, resumeAt)
+
+  /**
+   * Media-request gate.
+   *
+   * The clock used to run from the moment the webview finished loading, which
+   * is before the user has pressed play: the captions were already a minute in
+   * while the player was still showing its poster, so every line landed early
+   * by however long the user hesitated. The embed cannot be asked where it is,
+   * so the signal is the network: a player fetches segments only while it is
+   * actually playing (main/player-signals.ts forwards those completions).
+   *
+   * The clock therefore runs only while segments keep arriving, and stops when
+   * they stop — which also freezes it across a pause.
+   */
+  const [mediaActive, setMediaActive] = useState(false)
+  const lastMediaAt = useRef(0)
+
+  useEffect(() => {
+    const off = api.player.onMediaActivity(() => {
+      lastMediaAt.current = Date.now()
+      setMediaActive(true)
+    })
+    return off
+  }, [])
+
+  // A new source or episode restarts playback from nothing: wait for its own
+  // media requests rather than inheriting the previous one's running clock.
+  useEffect(() => {
+    setMediaActive(false)
+    lastMediaAt.current = 0
+  }, [src])
+
+  // An HLS playlist delivers a segment every few seconds. Ten seconds of
+  // silence means paused, buffering or stopped — long enough not to trip on a
+  // single slow segment, short enough that a pause does not keep counting.
+  useEffect(() => {
+    if (!mediaActive) return
+    const t = setInterval(() => {
+      if (Date.now() - lastMediaAt.current > 10_000) setMediaActive(false)
+    }, 2000)
+    return () => clearInterval(t)
+  }, [mediaActive])
+
+  const wall = useWallClock(mediaActive && !!src, resumeAt)
   const position = sync.synced && sync.currentTime != null ? sync.currentTime : wall.position
   // Keep the newest value in a ref for the save interval below; a dependency on
   // `position` would re-create the timer four times a second.
@@ -286,6 +329,22 @@ export default function WatchModal({
     }
   }, [])
 
+  /**
+   * Guest → host. The webview preload forwards every message the provider
+   * page posts to its own parent; only the ones shaped like playback state
+   * survive normalizePlayerMessage, so this is safe to hand over wholesale.
+   */
+  // Through a ref: `sync` gets a new identity on every position update (several
+  // times a second), and an effect that re-subscribed on that would tear down
+  // and rebuild the webview listeners continuously.
+  const syncPushRef = useRef(sync.push)
+  syncPushRef.current = sync.push
+  const onGuestIpc = useCallback((event: Event) => {
+    const e = event as unknown as { channel?: string; args?: unknown[] }
+    if (e.channel !== 'player-sync') return
+    syncPushRef.current?.(e.args?.[0])
+  }, [])
+
   useEffect(() => {
     if (!src) return
     setLoading(true)
@@ -299,6 +358,11 @@ export default function WatchModal({
       wv.addEventListener('did-finish-load', clearLoading)
       wv.addEventListener('dom-ready', clearLoading)
       wv.addEventListener('load', clearLoading)
+      // Playback state from inside the guest. The embeds postMessage to their
+      // own parent, which is the guest document — preload/webview.ts forwards
+      // it here as an ipc-message. This is what makes the subtitle position the
+      // provider's real timestamp instead of a wall clock.
+      wv.addEventListener('ipc-message', onGuestIpc as EventListener)
     }
     // Never leave the spinner up for long — even if every event above is
     // swallowed, the player has to stay reachable.
@@ -310,6 +374,7 @@ export default function WatchModal({
         wv.removeEventListener('did-finish-load', clearLoading)
         wv.removeEventListener('dom-ready', clearLoading)
         wv.removeEventListener('load', clearLoading)
+        wv.removeEventListener('ipc-message', onGuestIpc as EventListener)
       }
       if (veilTimer.current) {
         clearTimeout(veilTimer.current)
@@ -483,6 +548,9 @@ export default function WatchModal({
             // main process denies every popup these frames spawn too, so the
             // webview needs no allowpopups attribute (its absence denies them).
             partition="persist:player"
+            // Guest preload: forwards the provider's postMessage playback
+            // position to the host so the subtitle clock is the real one.
+            preload={api.player.webviewPreload}
             className="h-full w-full"
             onLoad={() => setLoading(false)}
             onError={() => {

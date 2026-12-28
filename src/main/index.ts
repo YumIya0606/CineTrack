@@ -6,6 +6,7 @@ import { initDatabase } from './db'
 import { seedLocalCredentials } from './seed-credentials'
 import { startNotificationEngine } from './notifications'
 import { setupAdBlocker } from './adblock'
+import { setupPlayerSignals } from './player-signals'
 import { autoBackupOnQuit } from './backup'
 import { getSetting } from './db/queries'
 import { setupTray, showMainWindow } from './tray'
@@ -36,6 +37,11 @@ app.whenReady()
     if (getSetting<boolean>('app.adBlock') !== false) {
       setupAdBlocker().catch((err) => console.error('[adblock] startup failed:', err))
     }
+
+    // Media-request signal from the player session: the subtitle clock starts
+    // only when the player actually fetches a segment (i.e. the user pressed
+    // play), not when the modal opens. See main/player-signals.ts.
+    setupPlayerSignals()
 
     const win = createWindow()
     setupTray()

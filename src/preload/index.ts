@@ -179,6 +179,27 @@ const api = {
     set: <T>(key: string, value: T): Promise<void> =>
       ipcRenderer.invoke(IPC.SETTINGS_SET, key, value)
   },
+  /**
+   * Playback signals from the streaming webview's network layer. The renderer
+   * cannot read <video>.currentTime on a cross-origin embed, so the main
+   * process reports every completed media segment instead; the subtitle clock
+   * runs only while those keep arriving. Returns an unsubscribe function.
+   */
+  player: {
+    /**
+     * file:// URL of the guest preload that forwards provider postMessage
+     * playback state to the host. Electron requires the webview `preload`
+     * attribute to be an absolute path, so it is resolved once here.
+     */
+    webviewPreload: (ipcRenderer.sendSync('player:webview-preload') as string) || '',
+    onMediaActivity: (cb: (e: { url: string; at: number }) => void): (() => void) => {
+      const listener = (_e: unknown, payload: { url: string; at: number }) => cb(payload)
+      ipcRenderer.on(IPC.PLAYER_MEDIA_ACTIVITY, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.PLAYER_MEDIA_ACTIVITY, listener)
+      }
+    }
+  },
   tmdb: {
     status: (): Promise<tmdbConfig> => ipcRenderer.invoke(IPC.TMDB_STATUS),
     search: (q: string, kind?: MediaKind): Promise<CatalogItem[]> =>

@@ -74,6 +74,26 @@ async function main() {
   await sleep(9000)
 
   const js = code => win.webContents.executeJavaScript(code)
+
+  /**
+   * Playback is now gated on media requests reaching the player session. The
+   * harness has no real stream for this episode (the provider answers "not
+   * available"), so it emits the same IPC the network watcher would, once a
+   * second — which is what an HLS player does while it plays.
+   */
+  let mediaTimer = null
+  const startMedia = () => {
+    if (mediaTimer) return
+    mediaTimer = setInterval(() => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('player:media-activity', { url: 'https://h/seg.ts', at: Date.now() })
+      }
+    }, 1000)
+  }
+  const stopMedia = () => {
+    if (mediaTimer) clearInterval(mediaTimer)
+    mediaTimer = null
+  }
   const shoot = async name => {
     win.webContents.invalidate()
     await sleep(400)
@@ -132,6 +152,7 @@ async function main() {
   }
 
   if (!(await openWatch())) throw new Error('could not open the watch modal')
+  startMedia()
   const src = await js(`document.querySelector('webview')?.getAttribute('src') || ''`)
   const m = /\/tv\/(\d+)\/(\d+)\/(\d+)/.exec(src) ?? /\/movie\/(\d+)/.exec(src)
   if (!m) throw new Error('no tmdb id in webview src: ' + src)
@@ -164,15 +185,25 @@ async function main() {
   })()`)
   check('elapsed seconds persisted', typeof savedPos === 'number' && savedPos >= 12, `saved=${savedPos}`)
 
+  stopMedia()
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }))`)
   await sleep(1500)
 
   // Reopen: the clock must resume near the saved second, not at 0.
   if (!(await openWatch())) throw new Error('could not reopen the modal')
+  startMedia()
+  // Poll until the clock settles at the resumed anchor. It reads 0:00 for a
+  // moment after the modal opens (before the resume point arrives and the
+  // first media segment lands), so a single read reports a false negative.
   let after = null
-  for (let i = 0; i < 25 && after === null; i++) {
+  for (let i = 0; i < 25; i++) {
     await sleep(1000)
-    after = await clockSeconds()
+    const now = await clockSeconds()
+    if (now !== null && now >= (savedPos ?? 0) - 2) {
+      after = now
+      break
+    }
+    after = now
   }
   check(
     'clock resumed after reopen',

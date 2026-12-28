@@ -168,6 +168,12 @@ export interface CineTrackApi {
     get: <T>(key: string) => Promise<T | null>
     set: <T>(key: string, value: T) => Promise<void>
   }
+  player: {
+    /** Absolute file:// URL of the preload injected into the provider webview. */
+    webviewPreload: string
+    /** Fires when the embed settles a media request; the clock runs on these. */
+    onMediaActivity: (cb: (e: { url: string; at: number }) => void) => () => void
+  }
   tmdb: {
     status: () => Promise<tmdbConfig>
     search: (q: string, kind?: MediaKind) => Promise<CatalogItem[]>

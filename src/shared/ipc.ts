@@ -60,6 +60,7 @@ export const IPC = {
   SUBTITLES_STATS: 'subtitles:stats',
   SUBTITLES_CLEAR: 'subtitles:clear',
   SUBTITLES_PROVIDERS: 'subtitles:providers',
+  PLAYER_MEDIA_ACTIVITY: 'player:media-activity',
   SUBTITLES_IMPORT: 'subtitles:import',
   SUBTITLES_IMPORT_PATH: 'subtitles:importPath',
   COLLECTION_LIST: 'collection:list',
