@@ -1,5 +1,6 @@
 import { ipcMain, dialog, shell, app } from 'electron'
 import { join } from 'path'
+import { existsSync } from 'fs'
 import { pathToFileURL } from 'url'
 import { IPC } from '@shared/ipc'
 import type {
@@ -111,6 +112,9 @@ import {
   runAutoBackup
 } from '../backup'
 import type { BulkAddOptions, BoardFilters, BoardSort } from '@shared/types'
+
+/** Logged once so a packaged build can be checked for a resolvable preload. */
+let loggedWebviewPreload = false
 
 export function registerIpcHandlers(): void {
   /* ---------- Catalog (local) ---------- */
@@ -471,7 +475,15 @@ export function registerIpcHandlers(): void {
    * contains the webview.
    */
   ipcMain.on('player:webview-preload', event => {
-    event.returnValue = pathToFileURL(join(__dirname, '../preload/webview.cjs')).href
+    // app.getAppPath() is the project root in dev and the asar in a packaged
+    // build; Electron's patched fs resolves a path inside the asar, which
+    // __dirname-relative joins do not reliably do once out/main is unpacked.
+    const webviewPreload = join(app.getAppPath(), 'out/preload/webview.cjs')
+    if (!loggedWebviewPreload) {
+      loggedWebviewPreload = true
+      console.log('[player] webview preload:', webviewPreload, existsSync(webviewPreload))
+    }
+    event.returnValue = pathToFileURL(webviewPreload).href
   })
 
   /**
