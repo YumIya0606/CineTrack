@@ -146,6 +146,8 @@ export default function WatchModal({
   // it with one-click sync.
   const [subtitlesOn, setSubtitlesOn] = useState(false)
   const [subtitleLang, setSubtitleLang] = useState('en')
+  /** Seconds the last session reached — the anchor for the subtitle clock. */
+  const [resumeAt, setResumeAt] = useState(0)
 
   // Honour the saved default, and remember a language choice made in the picker.
   useEffect(() => {
@@ -194,6 +196,10 @@ export default function WatchModal({
         if (pos.season) setSeason(Math.min(pos.season, seasonCount))
         if (pos.episode) setEpisode(pos.episode)
       }
+      // Anchor the subtitle clock where the last session stopped. Without
+      // this the clock started at 0 while the stream resumed mid-film, so the
+      // captions were minutes behind after every quit.
+      if (typeof pos.elapsedSec === 'number' && pos.elapsedSec > 3) setResumeAt(pos.elapsedSec)
     })
   }, [tmdbId, kind, seasonCount])
 
@@ -201,10 +207,33 @@ export default function WatchModal({
   useEffect(() => {
     if (tmdbId === null) return
     const t = setTimeout(() => {
-      saveResumePoint(tmdbId, kind, { sourceId, season, episode, updatedAt: Date.now() })
+      saveResumePoint(tmdbId, kind, {
+        sourceId,
+        season,
+        episode,
+        elapsedSec: Math.round(positionRef.current),
+        updatedAt: Date.now()
+      })
     }, 400)
     return () => clearTimeout(t)
   }, [tmdbId, kind, sourceId, season, episode])
+
+  // And keep the elapsed seconds fresh while playing. 5 s is the trade: a
+  // write every 5 s costs nothing, and a quit loses at most 5 seconds of
+  // anchor, which is inside a typical subtitle's own jitter.
+  useEffect(() => {
+    if (tmdbId === null || !src) return
+    const t = setInterval(() => {
+      saveResumePoint(tmdbId, kind, {
+        sourceId,
+        season,
+        episode,
+        elapsedSec: Math.round(positionRef.current),
+        updatedAt: Date.now()
+      }).catch(() => undefined)
+    }, 5000)
+    return () => clearInterval(t)
+  }, [tmdbId, kind, sourceId, season, episode, src])
 
   // Playback position.
   //
@@ -217,8 +246,12 @@ export default function WatchModal({
   // those, elapsed time is the only signal available — which is exactly why the
   // overlay's manual Sync control still exists.
   const sync = usePlayerSync()
-  const wall = useWallClock(!!src && !loading)
-  const position = sync.synced && sync.currentTime != null ? sync.currentTime : wall
+  const wall = useWallClock(!!src && !loading, resumeAt)
+  const position = sync.synced && sync.currentTime != null ? sync.currentTime : wall.position
+  // Keep the newest value in a ref for the save interval below; a dependency on
+  // `position` would re-create the timer four times a second.
+  const positionRef = useRef(0)
+  positionRef.current = position
 
   // Auto-mark watched on real progress rather than elapsed time.
   //
@@ -500,6 +533,8 @@ export default function WatchModal({
               episode={kind === 'series' ? episode : null}
               position={position}
               exactClock={sync.synced && sync.currentTime != null}
+              clockEstimated={!(sync.synced && sync.currentTime != null)}
+              onSetClock={seconds => wall.setClock(seconds)}
               visible={subtitlesOn && !loading}
               language={subtitleLang}
               onLanguageChange={lang => {

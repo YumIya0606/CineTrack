@@ -172,11 +172,18 @@ export const subdlProvider: SubtitleProvider = {
 
   async download(candidate: SubtitleCandidate): Promise<string> {
     const key = subdlKey()
-    const url = candidate.id.startsWith('/')
+    let url = candidate.id.startsWith('/')
       ? `https://dl.subdl.com${candidate.id}`
       : candidate.id
-    const qs = key ? `?api_key=${encodeURIComponent(key)}` : ''
-    const res = await fetch(url + qs, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+
+    // SubDL hands back a url that already carries `?api_key=…` (e.g.
+    // /subtitle/750701-2000993.zip?api_key=subdl_…). Blindly appending a
+    // second `?api_key=` produced `…?api_key=…?api_key=…`, which SubDL answers
+    // with 403 — so a search that found a result could never download it.
+    if (key && !/[?&]api_key=/.test(url)) {
+      url += (url.includes('?') ? '&' : '?') + `api_key=${encodeURIComponent(key)}`
+    }
+    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`SubDL download ${res.status}`)
 
     const buf = Buffer.from(await res.arrayBuffer())

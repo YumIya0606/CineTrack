@@ -32,6 +32,36 @@ interface SubtitleOverlayProps {
   language: string
   onLanguageChange?: (code: string) => void
   onVisibilityChange?: (on: boolean) => void
+  /**
+   * True when `position` is our own wall clock, not the provider's reported
+   * currentTime. On these sources the clock can fall out of step with the
+   * picture (the user scrubbed, or the embed restarted from 0), so the overlay
+   * offers a manual re-anchor.
+   */
+  clockEstimated?: boolean
+  /** Re-anchor the estimated clock to a second the user typed in. */
+  onSetClock?: (seconds: number) => void
+}
+
+/** 754 -> "12:34"; 3725 -> "1:02:05". */
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  const mm = h ? String(m).padStart(2, '0') : String(m)
+  return h ? `${h}:${mm}:${String(sec).padStart(2, '0')}` : `${mm}:${String(sec).padStart(2, '0')}`
+}
+
+/** "12:34" or "1:02:05" or "754" -> seconds; null when unparseable. */
+function parseClock(text: string): number | null {
+  const t = text.trim()
+  if (/^\d+$/.test(t)) return Number(t)
+  const parts = t.split(':').map(Number)
+  if (parts.some(n => !Number.isFinite(n) || n < 0)) return null
+  if (parts.length === 2) return parts[0]! * 60 + parts[1]!
+  if (parts.length === 3) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!
+  return null
 }
 
 /**
@@ -55,7 +85,9 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
     exactClock,
     visible,
     language,
-    onLanguageChange
+    onLanguageChange,
+    clockEstimated,
+    onSetClock
   } = props
 
   const [track, setTrack] = useState<SubtitleTrack | null>(null)
@@ -68,6 +100,8 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
   const [appearance, setAppearance] = useState<SubtitleAppearance>(DEFAULT_APPEARANCE)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [editingClock, setEditingClock] = useState(false)
+  const [clockDraft, setClockDraft] = useState('')
 
   // Offset is per (title, episode) so calibration survives a rewatch.
   const offsetKey = `cinetrack.sub-offset.${tmdbId}.${season ?? 'm'}.${episode ?? 'm'}`
@@ -177,10 +211,41 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
    * One-click sync: pin the cue the user is looking at to "now". Everything
    * before it shifts by the difference.
    */
+  /**
+   * One-click sync: makes the line currently on screen start *now*.
+   *
+   * It has to be one click — the user is watching a film, not configuring a
+   * tool — but the effect used to be invisible: the number next to the button
+   * moved and nothing said what had happened. Now it reports the line it
+   * pinned and the new delay, so a wrong pin is obvious immediately and can be
+   * undone by clicking the delay value.
+   */
   const syncNow = useCallback(() => {
-    if (!activeCue) return
-    persistOffset(offset + (position - activeCue.start))
+    if (!activeCue) {
+      setNote('No subtitle line on screen to sync — wait for one, then press Sync')
+      return
+    }
+    const before = offset
+    const next = Math.max(-600, Math.min(600, offset + (position - activeCue.start)))
+    persistOffset(next)
+    const line = activeCue.text.split('\n').join(' ').slice(0, 42)
+    setNote(
+      `Pinned “${line}” to ${formatClock(position)} · delay ${next >= 0 ? '+' : ''}${next.toFixed(1)}s (was ${before >= 0 ? '+' : ''}${before.toFixed(1)}s)`
+    )
   }, [activeCue, position, offset, persistOffset])
+
+  /** The user typed the time they can read off the player; re-anchor to it. */
+  const applyClock = useCallback(() => {
+    const seconds = parseClock(clockDraft)
+    setEditingClock(false)
+    setClockDraft('')
+    if (seconds === null || !onSetClock) {
+      setNote('Type the time as the player shows it (mm:ss)')
+      return
+    }
+    onSetClock(seconds)
+    setNote(`Subtitle clock re-anchored to ${formatClock(seconds)}`)
+  }, [clockDraft, onSetClock])
 
   const search = useCallback(async () => {
     setPickerOpen(true)
@@ -305,9 +370,56 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
       <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
         {track && (
           <>
+            {/* The clock the overlay is actually using. When it is our own
+                wall clock (provider reports nothing) it can drift from the
+                picture after a seek or a restart, and clicking it lets the
+                user type the time they see on the player. */}
+            {onSetClock &&
+              (editingClock ? (
+                <input
+                  autoFocus
+                  value={clockDraft}
+                  onChange={e => setClockDraft(e.target.value)}
+                  onBlur={applyClock}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') applyClock()
+                    if (e.key === 'Escape') {
+                      setEditingClock(false)
+                      setClockDraft('')
+                    }
+                  }}
+                  placeholder="12:34"
+                  className="h-8 w-[76px] rounded-full border border-gold/50 bg-black/70 px-3 text-center text-[11px] tabular-nums text-white outline-none placeholder:text-white/35"
+                />
+              ) : (
+                <button
+                  onClick={() => {
+                    setClockDraft(formatClock(position))
+                    setEditingClock(true)
+                  }}
+                  title={
+                    clockEstimated
+                      ? 'Subtitle clock is estimated from elapsed time — click and type the time shown in the player to re-anchor it'
+                      : 'Playback position reported by the player'
+                  }
+                  className={cn(
+                    'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] tabular-nums backdrop-blur transition',
+                    clockEstimated
+                      ? 'border-white/15 bg-black/60 text-white/70 hover:border-gold/60 hover:text-gold'
+                      : 'border-emerald/30 bg-emerald/10 text-emerald'
+                  )}
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+                    <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                  {formatClock(position)}
+                </button>
+              ))}
+
             <button
               onClick={syncNow}
-              title="Pin the current line to now (one-click sync)"
+              title="Make the line on screen start right now (pins it to the current time)"
               className={cn(
                 'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold backdrop-blur transition',
                 exactlySynced
@@ -338,22 +450,33 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                 </>
               )}
             </button>
-            <div className="flex h-8 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-1 backdrop-blur">
+            <div className="flex h-8 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2 backdrop-blur">
+              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                delay
+              </span>
               <button
                 onClick={() => persistOffset(offset - 0.5)}
                 className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
-                title="Earlier by 0.5s"
+                title="Show subtitles 0.5s earlier"
               >
                 −
               </button>
-              <span className="min-w-[42px] text-center text-[10.5px] tabular-nums text-white/70">
+              <button
+                onClick={() => {
+                  if (offset === 0) return
+                  persistOffset(0)
+                  setNote('Subtitle delay reset to 0.0s')
+                }}
+                title="Click to reset the delay to 0.0s"
+                className="min-w-[46px] rounded-full text-center text-[10.5px] tabular-nums text-white/75 transition hover:text-gold"
+              >
                 {offset >= 0 ? '+' : ''}
                 {offset.toFixed(1)}s
-              </span>
+              </button>
               <button
                 onClick={() => persistOffset(offset + 0.5)}
                 className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
-                title="Later by 0.5s"
+                title="Show subtitles 0.5s later"
               >
                 +
               </button>
@@ -636,7 +759,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-white/15 bg-black/80 px-3 py-1.5 text-[11px] text-white/90 backdrop-blur"
+            className="pointer-events-none absolute left-3 top-3 z-20 max-w-[52%] rounded-xl border border-white/15 bg-black/80 px-3 py-1.5 text-[11px] text-white/90 backdrop-blur"
           >
             {note}
           </motion.div>

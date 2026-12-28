@@ -22,6 +22,15 @@ export interface WatchPosition {
   sourceId?: string
   season?: number
   episode?: number
+  /**
+   * Seconds of playback reached, from our own clock (the embed exposes no
+   * currentTime for sources that do not postMessage their position).
+   *
+   * This is what keeps subtitles aligned across a quit: the stream resumes at
+   * the old place, so the subtitle clock has to resume there too instead of
+   * restarting from 0.
+   */
+  elapsedSec?: number
   /** Epoch ms of the last time the player was active for this title. */
   updatedAt: number
 }

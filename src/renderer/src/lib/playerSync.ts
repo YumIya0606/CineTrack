@@ -200,11 +200,42 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
   return state
 }
 
-/** Drives a wall-clock position for providers that never send sync messages. */
-export function useWallClock(running: boolean): number {
-  const [position, setPosition] = useState(0)
+/**
+ * Wall-clock position for providers that never send sync messages.
+ *
+ * `startAt` is where the clock is anchored when it starts running. It exists
+ * because a user who quits mid-film and comes back resumes the *stream* at the
+ * old position (the provider restarts from the same place, or from zero) while
+ * a clock that always started at 0 would be minutes behind the picture — which
+ * is the "subtitles not synced after reopening" bug.
+ *
+ * `setClock` is the way out when the anchor is wrong anyway: the player may
+ * have restarted at 0, or the user scrubbed. One click re-anchors to a time
+ * the user can read off the player.
+ */
+export interface WallClock {
+  /** Seconds of playback according to the clock. */
+  position: number
+  /** Re-anchor the running clock to a given second. */
+  setClock: (seconds: number) => void
+}
+
+export function useWallClock(running: boolean, startAt = 0): WallClock {
+  const [position, setPosition] = useState(startAt)
+  // The anchor is kept in refs so it can move without re-running the interval
+  // effect, which would drop and re-create the timer on every seek.
+  const base = useRef<number>(startAt)
   const started = useRef<number>(Date.now())
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+  // Latest requested start, read only when the clock (re)starts running.
+  const requested = useRef<number>(startAt)
+  requested.current = startAt
+
+  const anchor = (seconds: number) => {
+    base.current = seconds
+    started.current = Date.now()
+    setPosition(seconds)
+  }
 
   useEffect(() => {
     if (!running) {
@@ -212,9 +243,9 @@ export function useWallClock(running: boolean): number {
       timer.current = null
       return
     }
-    started.current = Date.now()
+    anchor(requested.current)
     timer.current = setInterval(() => {
-      setPosition((Date.now() - started.current) / 1000)
+      setPosition(base.current + (Date.now() - started.current) / 1000)
     }, 250)
     return () => {
       if (timer.current) clearInterval(timer.current)
@@ -222,5 +253,5 @@ export function useWallClock(running: boolean): number {
     }
   }, [running])
 
-  return position
+  return { position, setClock: anchor }
 }
