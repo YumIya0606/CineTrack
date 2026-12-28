@@ -373,12 +373,267 @@ export const openSubtitlesProvider: SubtitleProvider = {
 }
 
 /**
+ * Wyzie Subs — an aggregator over 14 upstream subtitle sources, keyed by IMDb
+ * or TMDB id, and it does carry Sinhala (`language=si`).
+ *
+ * Schema verified against the vendor docs (docs.wyzie.io/subs/usage/direct,
+ * 2026-12-28): GET /search?id=tt3659388&language=si&format=srt,vtt&key=…
+ * answers a JSON array of objects each carrying `url`, `language`, `display`,
+ * `format`, `release`, `downloadCount`, `isHearingImpaired`. A 404 means "no
+ * subtitles", which is a result and not an error.
+ *
+ * Free keys cover charlie/oscar/quebec (1,000 requests/day); Pro fans out to
+ * all 14. The key is required — a keyless call answers 401
+ * {"code":401,"message":"API key required"}.
+ */
+const wyzieKey = (): string => getSetting<string>('subtitles.wyzieKey') ?? ''
+
+interface WyzieRow {
+  url?: string
+  language?: string
+  display?: string
+  format?: string
+  release?: string
+  fileName?: string
+  media?: string
+  downloadCount?: number
+  isHearingImpaired?: boolean
+  source?: string
+}
+
+export const wyzieProvider: SubtitleProvider = {
+  id: 'wyzie',
+  label: 'Wyzie Subs',
+  blurb: 'Aggregates 14 sources by IMDb/TMDB id. Carries Sinhala. Free key: 1,000 req/day.',
+
+  isConfigured: () => wyzieKey().length > 0,
+
+  async search(ctx: ProviderContext): Promise<SubtitleCandidate[]> {
+    const key = wyzieKey()
+    if (!key) throw new Error('No Wyzie API key configured')
+
+    const params = new URLSearchParams({
+      // Wyzie accepts either form; IMDb is more precise when we have it.
+      id: ctx.imdbId ?? String(ctx.tmdbId),
+      language: ctx.languageCode.slice(0, 2).toLowerCase(),
+      format: 'srt,vtt,ass',
+      key
+    })
+    if (ctx.kind === 'series' && ctx.season != null && ctx.episode != null) {
+      params.set('season', String(ctx.season))
+      params.set('episode', String(ctx.episode))
+    }
+
+    const res = await fetch(`https://sub.wyzie.io/search?${params}`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+    // Documented: 404 is "no subtitles for this title", not a failure.
+    if (res.status === 404) return []
+    if (!res.ok) {
+      throw new Error(
+        res.status === 401 || res.status === 403
+          ? 'Wyzie rejected your API key. Check it in Settings → Playback.'
+          : `Wyzie ${res.status}`
+      )
+    }
+
+    const rows = (await res.json()) as WyzieRow[]
+    if (!Array.isArray(rows)) throw new Error('Wyzie returned an unexpected response')
+
+    return rows
+      .filter(r => typeof r.url === 'string' && r.url.startsWith('http'))
+      .map(r => ({
+        id: r.url!,
+        release: r.release || r.fileName || r.media || 'Unknown release',
+        format: (r.format ?? 'srt').toLowerCase(),
+        language: r.display ?? r.language ?? ctx.languageCode,
+        languageCode: (r.language ?? ctx.languageCode).toLowerCase(),
+        downloads: r.downloadCount ?? 0,
+        hearingImpaired: r.isHearingImpaired ?? false,
+        provider: 'wyzie'
+      }))
+  },
+
+  async download(candidate: SubtitleCandidate): Promise<string> {
+    const res = await fetch(candidate.id, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`Wyzie download ${res.status}`)
+    return decodeText(Buffer.from(await res.arrayBuffer()))
+  }
+}
+
+/**
+ * SubSource — a Subscene successor with a documented JSON API, and the
+ * cleanest Sinhala support of the three: `language=sinhala`.
+ *
+ * Two steps, both verified from the vendor docs (subsource.net/api-docs,
+ * 2026-12-28) and the field names its clients read:
+ *
+ *   1. GET /movies/search?searchType=imdb&imdb=tt…&season=N
+ *        -> { success, data: [{ movieId, title, season, subtitleCount, … }] }
+ *      A series has one movieId per season, so the season has to be in this
+ *      call, not a later filter.
+ *   2. GET /subtitles?movieId=…&language=sinhala&limit=100&sort=popular
+ *        -> { success, data: [{ subtitleId, language, releaseInfo[], hearingImpaired, downloads }] }
+ *
+ * Downloads are a ZIP per subtitle (`/subtitles/{id}/download`), so the same
+ * archive path the SubDL provider uses handles them.
+ */
+const subsourceKey = (): string => getSetting<string>('subtitles.subsourceKey') ?? ''
+
+/** SubSource spells languages out; we keep ISO codes internally. */
+const subsourceLang = (code: string): string => {
+  const c = code.slice(0, 2).toLowerCase()
+  const map: Record<string, string> = {
+    si: 'sinhala',
+    en: 'english',
+    ta: 'tamil',
+    te: 'telugu',
+    hi: 'hindi',
+    ml: 'malayalam',
+    es: 'spanish',
+    fr: 'french',
+    de: 'german',
+    ja: 'japanese',
+    ko: 'korean',
+    ar: 'arabic',
+    ru: 'russian',
+    pt: 'portuguese',
+    it: 'italian',
+    nl: 'dutch',
+    pl: 'polish',
+    tr: 'turkish'
+  }
+  return map[c] ?? c
+}
+
+interface SubsourceMovie {
+  movieId?: number
+  title?: string
+  season?: number | null
+  subtitleCount?: number
+}
+
+interface SubsourceSubtitle {
+  subtitleId?: number
+  language?: string
+  releaseInfo?: string[]
+  hearingImpaired?: boolean
+  downloads?: number
+}
+
+export const subsourceProvider: SubtitleProvider = {
+  id: 'subsource',
+  label: 'SubSource',
+  blurb: 'Subscene successor with a real API. Best Sinhala coverage. Free key: 7,200 req/day.',
+
+  isConfigured: () => subsourceKey().length > 0,
+
+  async search(ctx: ProviderContext): Promise<SubtitleCandidate[]> {
+    const key = subsourceKey()
+    if (!key) throw new Error('No SubSource API key configured')
+    // The lookup path is IMDb-first by design; there is no tmdb searchType.
+    if (!ctx.imdbId) return []
+
+    const headers = { 'X-API-Key': key, Accept: 'application/json' }
+
+    const lookup = new URLSearchParams({
+      searchType: 'imdb',
+      imdb: ctx.imdbId
+    })
+    if (ctx.kind === 'series' && ctx.season != null) lookup.set('season', String(ctx.season))
+
+    const mres = await fetch(`https://api.subsource.net/api/v1/movies/search?${lookup}`, {
+      headers,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+    if (!mres.ok) {
+      throw new Error(
+        mres.status === 401 || mres.status === 403
+          ? 'SubSource rejected your API key. Check it in Settings → Playback.'
+          : `SubSource ${mres.status}`
+      )
+    }
+    const mbody = (await mres.json()) as { success?: boolean; data?: SubsourceMovie[] }
+    const movies = (mbody.data ?? []).filter(m => typeof m.movieId === 'number')
+    if (!movies.length) return []
+
+    // A series returns one row per season; take the requested one when the
+    // response carries the season number.
+    const picked =
+      ctx.kind === 'series' && ctx.season != null && movies.some(m => m.season === ctx.season)
+        ? movies.filter(m => m.season === ctx.season)
+        : [movies[0]!]
+
+    const out: SubtitleCandidate[] = []
+    for (const movie of picked) {
+      const qs = new URLSearchParams({
+        movieId: String(movie.movieId),
+        language: subsourceLang(ctx.languageCode),
+        limit: '100',
+        sort: 'popular'
+      })
+      const sres = await fetch(`https://api.subsource.net/api/v1/subtitles?${qs}`, {
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      })
+      if (!sres.ok) continue
+      const sbody = (await sres.json()) as { data?: SubsourceSubtitle[] }
+
+      for (const row of sbody.data ?? []) {
+        if (typeof row.subtitleId !== 'number') continue
+        // Episode filtering: SubSource does not filter episodes server-side,
+        // so match the release names against SxxEyy the same way SubDL does.
+        const names = (row.releaseInfo ?? []).join(' ')
+        if (
+          ctx.kind === 'series' &&
+          ctx.episode != null &&
+          names &&
+          !episodeMatchesName(names, ctx.season ?? 1, ctx.episode)
+        ) {
+          continue
+        }
+        out.push({
+          id: String(row.subtitleId),
+          release: (row.releaseInfo ?? []).join(' / ') || movie.title || 'Unknown release',
+          format: 'zip',
+          language: row.language ?? ctx.languageCode,
+          languageCode: ctx.languageCode.slice(0, 2).toLowerCase(),
+          downloads: row.downloads ?? 0,
+          hearingImpaired: row.hearingImpaired ?? false,
+          provider: 'subsource',
+          season: ctx.season ?? null,
+          episode: ctx.episode ?? null
+        })
+      }
+    }
+    return out
+  },
+
+  async download(candidate: SubtitleCandidate): Promise<string> {
+    const key = subsourceKey()
+    const res = await fetch(`https://api.subsource.net/api/v1/subtitles/${candidate.id}/download`, {
+      headers: { 'X-API-Key': key },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+    if (!res.ok) throw new Error(`SubSource download ${res.status}`)
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (looksLikeZip(buf)) {
+      const entry = pickEpisodeEntry(unzip(buf), candidate.season, candidate.episode)
+      return decodeText(entry.data)
+    }
+    return decodeText(buf)
+  }
+}
+
+/**
  * Order matters: the first configured provider whose results exist leads the
  * picker. SubDL leads because its catalogue is the Subscene archive and its
  * free tier is 100x OpenSubtitles'.
  */
 export const PROVIDERS: SubtitleProvider[] = [
   subdlProvider,
+  wyzieProvider,
+  subsourceProvider,
   subtitlesWebsiteProvider,
   openSubtitlesProvider
 ]

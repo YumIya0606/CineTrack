@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '../lib/api'
 import type { SubtitleProviderReport, SubtitleCandidate, SubtitleCue, SubtitleTrack } from '../lib/api'
 import { cn } from '../lib/utils'
 import { SUB_LANGUAGES } from '../lib/languages'
+import {
+  APPEARANCE_SETTING_KEY,
+  COLOR_SWATCHES,
+  DEFAULT_APPEARANCE,
+  coerceAppearance,
+  cueBoxStyle,
+  cueContainerClass,
+  type SubtitleAppearance
+} from '../lib/subtitleStyle'
 
 interface SubtitleOverlayProps {
   tmdbId: number
@@ -56,6 +65,9 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [reports, setReports] = useState<SubtitleProviderReport[] | null>(null)
+  const [appearance, setAppearance] = useState<SubtitleAppearance>(DEFAULT_APPEARANCE)
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
 
   // Offset is per (title, episode) so calibration survives a rewatch.
   const offsetKey = `cinetrack.sub-offset.${tmdbId}.${season ?? 'm'}.${episode ?? 'm'}`
@@ -64,6 +76,49 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
     const stored = Number(localStorage.getItem(offsetKey) ?? '0')
     setOffset(Number.isFinite(stored) ? stored : 0)
   }, [offsetKey])
+
+  // Appearance is a playback preference: read once on mount, persisted on
+  // every change.
+  const appearanceLoaded = useRef(false)
+  useEffect(() => {
+    let cancelled = false
+    api.settings
+      .get<unknown>(APPEARANCE_SETTING_KEY)
+      .then(raw => {
+        if (cancelled) return
+        if (raw) setAppearance(coerceAppearance(raw))
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) appearanceLoaded.current = true
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!appearanceLoaded.current) return
+    api.settings.set(APPEARANCE_SETTING_KEY, appearance).catch(() => undefined)
+  }, [appearance])
+
+  /**
+   * Patches go through the functional form on purpose. Two controls changed in
+   * the same tick (a swatch click plus a size drag, or two rapid +/- presses)
+   * otherwise each spread the *pre-update* appearance and the second write
+   * silently undoes the first.
+   */
+  const patchAppearance = useCallback((patch: Partial<SubtitleAppearance>) => {
+    setAppearance(prev => coerceAppearance({ ...prev, ...patch }))
+  }, [])
+
+  // A note ("Imported X · 809 lines") is transient; leaving it up over the film
+  // would be its own kind of ad.
+  useEffect(() => {
+    if (!note) return
+    const t = setTimeout(() => setNote(null), 7000)
+    return () => clearTimeout(t)
+  }, [note])
 
   // Restore a cached track on open — no network, works offline.
   useEffect(() => {
@@ -188,6 +243,46 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
     [tmdbId, kind, season, episode, persistOffset]
   )
 
+  /**
+   * Local file import.
+   *
+   * This is the only route for Sinhala: no provider in PROVIDERS knows a
+   * Sinhala title, and the sites that have the files (baiscope.lk, sinhalasub)
+   * expose no id-keyed API. The file name carries what an API would have told
+   * us — the episode and the language — and main/subtitles/local.ts reads it.
+   */
+  const importFile = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await api.subtitles.import(
+        tmdbId,
+        kind,
+        season ?? null,
+        episode ?? null,
+        language
+      )
+      if (res.cancelled) return
+      if (res.error || !res.track) {
+        setError(res.error ?? 'That file could not be read')
+        setPickerOpen(true)
+        return
+      }
+      setTrack(res.track)
+      setPickerOpen(false)
+      persistOffset(0)
+      setNote(
+        res.mismatch
+          ? `${res.fileName} names S${res.detected?.season}E${res.detected?.episode} — loaded anyway for this episode`
+          : `Imported ${res.fileName} · ${res.cues} lines`
+      )
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }, [tmdbId, kind, season, episode, language, persistOffset])
+
   return (
     <>
       {/* ---------- Subtitle text ---------- */}
@@ -199,11 +294,9 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
-            className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center px-8"
+            className={cueContainerClass(appearance)}
           >
-            <div className="max-w-[80%] whitespace-pre-line rounded-lg bg-black/75 px-4 py-2 text-center text-[17px] font-medium leading-snug text-white shadow-lg backdrop-blur-sm">
-              {activeCue.text}
-            </div>
+            <div style={cueBoxStyle(appearance)}>{activeCue.text}</div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -269,6 +362,22 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
         )}
 
         <button
+          onClick={importFile}
+          title="Import a subtitle file from disk (SRT, VTT, ASS, ZIP)"
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/85 backdrop-blur transition hover:border-gold/60 hover:text-gold"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4 7.5A1.5 1.5 0 015.5 6h3.2l1.6 2h7.2A1.5 1.5 0 0119 9.5v8A1.5 1.5 0 0117.5 19h-12A1.5 1.5 0 014 17.5v-10z"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <path d="M12 11v4m0 0l-1.6-1.6M12 15l1.6-1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
+
+        <button
           onClick={search}
           title={track ? 'Choose different subtitles' : 'Load subtitles'}
           className={cn(
@@ -294,7 +403,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.15 }}
-            className="glass-strong absolute right-3 top-12 z-30 w-[min(460px,86vw)] overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
+            className="glass-strong absolute right-3 top-12 z-30 flex max-h-[calc(100%-4.25rem)] w-[min(460px,86vw)] flex-col overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -330,7 +439,11 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
               </div>
             </div>
 
-            <div className="max-h-[46vh] overflow-y-auto p-2">
+            {/* min-h-0 + flex-1 is what keeps the import/appearance footer
+                inside the modal when the Appearance panel is expanded. Without
+                it the footer is pushed past the modal's overflow-hidden edge
+                and the controls become unreachable. */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {loading && <div className="px-3 py-6 text-center text-xs text-ink-dim">Searching…</div>}
               {!loading && error && (
                 <div className="px-3 py-5 text-center text-xs text-crimson-soft">
@@ -392,6 +505,140 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                   </button>
                 ))}
             </div>
+
+            {/* ---------- Import + appearance ---------- */}
+            <div className="border-t border-line px-3 py-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={importFile}
+                  className="rounded-lg border border-gold/50 bg-gold/15 px-2.5 py-1.5 text-[11px] font-semibold text-gold transition hover:bg-gold/25"
+                >
+                  Import from file…
+                </button>
+                <button
+                  onClick={() => setAppearanceOpen(v => !v)}
+                  className={cn(
+                    'ml-auto flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition',
+                    appearanceOpen
+                      ? 'border-gold/60 bg-gold/15 text-gold'
+                      : 'border-line bg-surface text-ink-soft hover:border-gold/40 hover:text-ink'
+                  )}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                    <path d="M4 7h16M4 12h10M4 17h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                  Appearance
+                </button>
+              </div>
+
+              {appearanceOpen && (
+                <div className="mt-2 space-y-2 rounded-xl border border-line bg-surface/60 p-2.5">
+                  <label className="flex items-center gap-2 text-[10.5px] text-ink-soft">
+                    <span className="w-14">Size</span>
+                    <input
+                      type="range"
+                      min={12}
+                      max={32}
+                      step={1}
+                      value={appearance.sizePx}
+                      onChange={e =>
+                        patchAppearance({ sizePx: Number(e.target.value) })
+                      }
+                      className="h-1 flex-1 cursor-pointer accent-gold"
+                    />
+                    <span className="w-9 text-right tabular-nums text-ink-dim">
+                      {appearance.sizePx}px
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-[10.5px] text-ink-soft">
+                    <span className="w-14">Backing</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={appearance.backgroundOpacity}
+                      onChange={e =>
+                        patchAppearance({ backgroundOpacity: Number(e.target.value) })
+                      }
+                      className="h-1 flex-1 cursor-pointer accent-gold"
+                    />
+                    <span className="w-9 text-right tabular-nums text-ink-dim">
+                      {Math.round(appearance.backgroundOpacity * 100)}%
+                    </span>
+                  </label>
+
+                  <div className="flex items-center gap-2 text-[10.5px] text-ink-soft">
+                    <span className="w-14">Colour</span>
+                    <div className="flex items-center gap-1.5">
+                      {COLOR_SWATCHES.map(c => (
+                        <button
+                          key={c}
+                          onClick={() => patchAppearance({ color: c })}
+                          title={c}
+                          className={cn(
+                            'h-4 w-4 rounded-full border transition',
+                            appearance.color.toLowerCase() === c
+                              ? 'border-gold ring-1 ring-gold/60'
+                              : 'border-white/25 hover:border-white/60'
+                          )}
+                          style={{ background: c }}
+                        />
+                      ))}
+                    </div>
+                    <div className="ml-auto flex items-center gap-1">
+                      {(['bottom', 'middle'] as const).map(pos => (
+                        <button
+                          key={pos}
+                          onClick={() => patchAppearance({ position: pos })}
+                          className={cn(
+                            'rounded-md border px-2 py-0.5 text-[10px] capitalize transition',
+                            appearance.position === pos
+                              ? 'border-gold/60 bg-gold/15 text-gold'
+                              : 'border-line bg-surface text-ink-soft hover:border-gold/40'
+                          )}
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-[10.5px] text-ink-soft">
+                    <button
+                      onClick={() => patchAppearance({ outline: !appearance.outline })}
+                      className={cn(
+                        'rounded-md border px-2 py-0.5 text-[10px] transition',
+                        appearance.outline
+                          ? 'border-gold/60 bg-gold/15 text-gold'
+                          : 'border-line bg-surface text-ink-soft hover:border-gold/40'
+                      )}
+                    >
+                      Outline
+                    </button>
+                    <span className="ml-auto text-[10px] text-ink-dim">
+                      Saved for every title
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------- Import / mismatch note ---------- */}
+      <AnimatePresence>
+        {note && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-white/15 bg-black/80 px-3 py-1.5 text-[11px] text-white/90 backdrop-blur"
+          >
+            {note}
           </motion.div>
         )}
       </AnimatePresence>

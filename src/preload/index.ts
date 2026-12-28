@@ -62,7 +62,20 @@ export interface SubtitleTrack {
   language: string
   languageCode: string
   release: string
+  /** 'local' when the user imported the file; absent for provider tracks. */
+  source?: 'provider' | 'local'
   cues: SubtitleCue[]
+}
+
+/** Result of importing a subtitle file from disk (main/subtitles/local.ts). */
+export interface LocalImportResult {
+  cancelled: boolean
+  error?: string
+  track?: SubtitleTrack
+  fileName?: string
+  cues?: number
+  detected?: { season: number | null; episode: number | null; languageCode: string | null }
+  mismatch?: boolean
 }
 
 /** A subtitle source, plus whether the user has finished configuring it. */
@@ -251,7 +264,32 @@ const api = {
       ipcRenderer.invoke(IPC.SUBTITLES_STATS),
     clear: (): Promise<{ files: number }> => ipcRenderer.invoke(IPC.SUBTITLES_CLEAR),
     providers: (): Promise<SubtitleProviderInfo[]> =>
-      ipcRenderer.invoke(IPC.SUBTITLES_PROVIDERS)
+      ipcRenderer.invoke(IPC.SUBTITLES_PROVIDERS),
+    import: (
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ): Promise<LocalImportResult> =>
+      ipcRenderer.invoke(IPC.SUBTITLES_IMPORT, tmdbId, kind, season, episode, languageCode),
+    importPath: (
+      filePath: string,
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ): Promise<LocalImportResult> =>
+      ipcRenderer.invoke(
+        IPC.SUBTITLES_IMPORT_PATH,
+        filePath,
+        tmdbId,
+        kind,
+        season,
+        episode,
+        languageCode
+      )
   },
   collections: {
     list: (): Promise<Collection[]> => ipcRenderer.invoke(IPC.COLLECTION_LIST),

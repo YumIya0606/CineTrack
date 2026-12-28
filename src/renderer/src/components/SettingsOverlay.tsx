@@ -49,6 +49,8 @@ export default function SettingsOverlay() {
   const [subLangOff, setSubLangOff] = useState(false)
   const [osKey, setOsKey] = useState('')
   const [subdlKey, setSubdlKey] = useState('')
+  const [wyzieKey, setWyzieKey] = useState('')
+  const [subsourceKey, setSubsourceKey] = useState('')
   const [subCache, setSubCache] = useState({ files: 0, bytes: 0 })
   // Blocks the auto-save effect until the stored values have been read, so
   // opening Settings cannot erase a key the user already saved.
@@ -91,6 +93,8 @@ api.settings.get<string>('subtitles.language').then(l => {
     api.settings.get<boolean>('subtitles.defaultOff').then(v => v !== null && setSubLangOff(v))
     api.settings.get<string>('subtitles.opensubtitlesKey').then(k => k && setOsKey(k))
     api.settings.get<string>('subtitles.subdlKey').then(k => k && setSubdlKey(k))
+    api.settings.get<string>('subtitles.wyzieKey').then(k => k && setWyzieKey(k))
+    api.settings.get<string>('subtitles.subsourceKey').then(k => k && setSubsourceKey(k))
     api.subtitles.stats().then(setSubCache).catch(() => undefined)
   }, [open])
 
@@ -112,7 +116,9 @@ api.settings.get<string>('subtitles.language').then(l => {
     api.settings.set('subtitles.defaultOff', subLangOff).catch(() => undefined)
     api.settings.set('subtitles.opensubtitlesKey', osKey.trim() || null).catch(() => undefined)
     api.settings.set('subtitles.subdlKey', subdlKey.trim() || null).catch(() => undefined)
-  }, [open, subsLoaded, subLang, subLangOff, osKey, subdlKey])
+    api.settings.set('subtitles.wyzieKey', wyzieKey.trim() || null).catch(() => undefined)
+    api.settings.set('subtitles.subsourceKey', subsourceKey.trim() || null).catch(() => undefined)
+  }, [open, subsLoaded, subLang, subLangOff, osKey, subdlKey, wyzieKey, subsourceKey])
 
   const handleSave = async () => {
     await api.settings.set('tmdb.readToken', readToken.trim() || null)
@@ -574,6 +580,13 @@ api.settings.get<string>('subtitles.language').then(l => {
                         &ldquo;In sync&rdquo;. A few providers stay silent, and there you press
                         it once when a line you recognise appears.
                       </p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-ink-dim">
+                        No provider has a title you want — Sinhala tracks in particular? Use
+                        the folder button in the player to import an .srt, .vtt, .ass or .zip
+                        you already have. The episode and language are read from the file
+                        name, and the Appearance panel sets size, colour, backing and
+                        position for every title.
+                      </p>
 
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <select
@@ -612,6 +625,32 @@ api.settings.get<string>('subtitles.language').then(l => {
                         archive, is keyed by TMDB id, and has the best series coverage of the
                         three sources. Nothing works without an account except the built-in
                         provider below.
+                      </p>
+
+                      <input
+                        type="password"
+                        value={wyzieKey}
+                        onChange={e => setWyzieKey(e.target.value)}
+                        placeholder="Wyzie Subs API key (optional - 14 sources, carries Sinhala)"
+                        className="no-drag mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
+                      />
+                      <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
+                        One key searches 14 upstream sources by IMDb or TMDB id, Sinhala
+                        included. Free keys cover three sources at 1,000 requests/day from
+                        sub.wyzie.io/redeem.
+                      </p>
+
+                      <input
+                        type="password"
+                        value={subsourceKey}
+                        onChange={e => setSubsourceKey(e.target.value)}
+                        placeholder="SubSource API key (optional - best Sinhala coverage)"
+                        className="no-drag mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
+                      />
+                      <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
+                        SubScene successor with a real JSON API; looks a title up by IMDb id
+                        and spells the language out, so Sinhala is language=sinhala. Free keys
+                        allow 7,200 requests/day from subsource.net/api-docs.
                       </p>
 
                       <input

@@ -60,7 +60,20 @@ export interface SubtitleTrack {
   language: string
   languageCode: string
   release: string
+  /** 'local' when the user imported the file; absent for provider tracks. */
+  source?: 'provider' | 'local'
   cues: SubtitleCue[]
+}
+
+/** Result of importing a subtitle file from disk (see main/subtitles/local.ts). */
+export interface LocalImportResult {
+  cancelled: boolean
+  error?: string
+  track?: SubtitleTrack
+  fileName?: string
+  cues?: number
+  detected?: { season: number | null; episode: number | null; languageCode: string | null }
+  mismatch?: boolean
 }
 
 /** A subtitle source, plus whether the user has finished configuring it. */
@@ -215,6 +228,23 @@ export interface CineTrackApi {
     stats: () => Promise<{ files: number; bytes: number }>
     clear: () => Promise<{ files: number }>
     providers: () => Promise<SubtitleProviderInfo[]>
+    /** Opens the OS file picker, parses the file and caches it as a track. */
+    import: (
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ) => Promise<LocalImportResult>
+    /** Same, for a path already known (verification harnesses, drag-and-drop). */
+    importPath: (
+      filePath: string,
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ) => Promise<LocalImportResult>
   }
   collections: {
     list: () => Promise<Collection[]>

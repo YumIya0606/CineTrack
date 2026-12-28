@@ -64,6 +64,7 @@ import {
   providerStatus
 } from '../subtitles/client'
 import type { SubtitleCandidate } from '../subtitles/client'
+import { importLocalSubtitle } from '../subtitles/local'
 import type { LiveDetails, CatalogItem } from '@shared/types'
 import {
   listCollections,
@@ -459,6 +460,77 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.SUBTITLES_STATS, () => cacheStats())
   ipcMain.handle(IPC.SUBTITLES_CLEAR, () => clearSubtitleCache())
   ipcMain.handle(IPC.SUBTITLES_PROVIDERS, () => providerStatus())
+
+  /**
+   * Local subtitle import — the only route for Sinhala, whose sites (baiscope,
+   * sinhalasub, cineru) expose no id-keyed API. Two handlers:
+   *
+   *   SUBTITLES_IMPORT       opens the file picker (the UI's path)
+   *   SUBTITLES_IMPORT_PATH  imports a path directly (verification harnesses)
+   */
+  ipcMain.handle(
+    IPC.SUBTITLES_IMPORT,
+    async (
+      _e,
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ) => {
+      const result = await dialog.showOpenDialog({
+        title: 'Import a subtitle file',
+        filters: [
+          { name: 'Subtitles', extensions: ['srt', 'vtt', 'ass', 'ssa', 'sub', 'smi'] },
+          { name: 'Zip archives', extensions: ['zip'] }
+        ],
+        properties: ['openFile']
+      })
+      if (result.canceled || !result.filePaths[0]) return { cancelled: true as const }
+      try {
+        const imported = importLocalSubtitle({
+          filePath: result.filePaths[0]!,
+          tmdbId,
+          kind,
+          season: season ?? null,
+          episode: episode ?? null,
+          languageCode: languageCode ?? 'en'
+        })
+        return { cancelled: false as const, ...imported }
+      } catch (err) {
+        return { cancelled: false as const, error: (err as Error).message }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC.SUBTITLES_IMPORT_PATH,
+    (
+      _e,
+      filePath: string,
+      tmdbId: number,
+      kind: MediaKind,
+      season?: number | null,
+      episode?: number | null,
+      languageCode?: string
+    ) => {
+      try {
+        return {
+          cancelled: false as const,
+          ...importLocalSubtitle({
+            filePath,
+            tmdbId,
+            kind,
+            season: season ?? null,
+            episode: episode ?? null,
+            languageCode: languageCode ?? 'en'
+          })
+        }
+      } catch (err) {
+        return { cancelled: false as const, error: (err as Error).message }
+      }
+    }
+  )
 
   /* ---------- Collections (user lists) ---------- */
   ipcMain.handle(IPC.COLLECTION_LIST, (): Collection[] => listCollections())

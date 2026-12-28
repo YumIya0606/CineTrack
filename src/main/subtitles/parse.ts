@@ -28,6 +28,65 @@ function stripMarkup(line: string): string {
 }
 
 /**
+ * Advanced SubStation Alpha (.ass / .ssa).
+ *
+ * Sinhala fansub groups ship .ass more often than .srt, and the format is not
+ * a variant of SRT: timing lives on `Dialogue:` lines as comma-separated
+ * fields with centisecond precision (`0:00:08.00`) and no arrow. Feeding it to
+ * the SRT parser finds zero cues and reports "no readable cues" on a perfectly
+ * good file, so it gets its own reader.
+ *
+ * Style overrides are dropped: `{\an8}`, `{\pos(x,y)}`, `{\fad(…)}` and
+ * friends describe positioning that the overlay decides for itself. Text is
+ * the last comma-separated field, which may itself contain commas, so the line
+ * is split exactly 9 times.
+ */
+export function parseAss(raw: string): SubtitleCue[] {
+  const cues: SubtitleCue[] = []
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r/g, '')
+
+  const stamp = (s: string): number | null => {
+    const m = /^(\d+):(\d{2}):(\d{2})[.,](\d{1,3})$/.exec(s.trim())
+    if (!m) return null
+    return (
+      Number(m[1]) * 3600 +
+      Number(m[2]) * 60 +
+      Number(m[3]) +
+      Number(m[4].padEnd(3, '0')) / 1000
+    )
+  }
+
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!/^Dialogue\s*:/i.test(trimmed)) continue
+    // Split into the 10 ASS fields: Layer, Start, End, Style, Name, MarginL,
+    // MarginR, MarginV, Effect, Text. Everything after the 9th comma is text.
+    const parts = trimmed.replace(/^Dialogue\s*:\s*/i, '').split(',')
+    if (parts.length < 10) continue
+    const start = stamp(parts[1] ?? '')
+    const end = stamp(parts[2] ?? '')
+    if (start === null || end === null) continue
+
+    const body = parts
+      .slice(9)
+      .join(',')
+      .split(/\\[Nn]/)
+      .map(stripMarkup)
+      .filter(Boolean)
+      .join('\n')
+    if (!body) continue
+    cues.push({ start, end: Math.max(end, start + 0.4), text: body })
+  }
+
+  return cues.sort((a, b) => a.start - b.start)
+}
+
+/** True when the payload looks like an ASS/SSA script rather than SRT/VTT. */
+export function isAss(raw: string): boolean {
+  return /^\uFEFF?\s*\[Script Info\]/i.test(raw) || /(^|\n)\s*Dialogue\s*:/i.test(raw)
+}
+
+/**
  * Parses SRT and WebVTT into a common cue shape.
  *
  * The two formats differ only in the header, cue-settings after the timestamp
@@ -37,6 +96,8 @@ function stripMarkup(line: string): string {
  * bar over the video.
  */
 export function parseSubtitles(raw: string): SubtitleCue[] {
+  if (isAss(raw)) return parseAss(raw)
+
   const cues: SubtitleCue[] = []
   // Strip a UTF-8 BOM (some subtitle files carry one) and normalise CRLF.
   const blocks = raw.replace(/^\uFEFF/, '').replace(/\r/g, '').split(/\n{2,}/)

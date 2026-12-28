@@ -30,6 +30,8 @@ export interface SubtitleTrack {
   language: string
   languageCode: string
   release: string
+  /** 'local' when the user imported the file; absent for provider tracks. */
+  source?: 'provider' | 'local'
   cues: SubtitleCue[]
 }
 
