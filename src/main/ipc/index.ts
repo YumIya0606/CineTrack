@@ -475,13 +475,24 @@ export function registerIpcHandlers(): void {
    * contains the webview.
    */
   ipcMain.on('player:webview-preload', event => {
-    // app.getAppPath() is the project root in dev and the asar in a packaged
-    // build; Electron's patched fs resolves a path inside the asar, which
-    // __dirname-relative joins do not reliably do once out/main is unpacked.
-    const webviewPreload = join(app.getAppPath(), 'out/preload/webview.cjs')
+    // Three layouts have to work: a packaged build (asar), `npm run dev`
+    // (project root), and a verification harness that imports out/main/index.js
+    // from scripts/. app.getAppPath() is only reliable for the first two —
+    // under the harness it can point at scripts/, where no out/ exists — so the
+    // candidates are tried in order and the first existing file wins.
+    // Electron's patched fs resolves a path inside app.asar, which is why the
+    // asar candidate needs no special handling.
+    const candidates = [
+      join(app.getAppPath(), 'out/preload/webview.cjs'),
+      join(__dirname, '../preload/webview.cjs'),
+      join(process.resourcesPath ?? '', 'app.asar/out/preload/webview.cjs')
+    ]
+    const found = candidates.find(existsSync)
+    const webviewPreload = found ?? candidates[1]!
     if (!loggedWebviewPreload) {
       loggedWebviewPreload = true
-      console.log('[player] webview preload:', webviewPreload, existsSync(webviewPreload))
+      if (found) console.log('[player] webview preload:', webviewPreload)
+      else console.warn('[player] webview preload missing; tried:', candidates.join(', '))
     }
     event.returnValue = pathToFileURL(webviewPreload).href
   })

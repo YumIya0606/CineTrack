@@ -273,10 +273,14 @@ export default function WatchModal({
 
   // A new source or episode restarts playback from nothing: wait for its own
   // media requests rather than inheriting the previous one's running clock.
+  // The provider clock is dropped too — the previous episode's currentTime is
+  // meaningless for the new one and would freeze the overlay at that value
+  // until the new player reported.
   useEffect(() => {
     setMediaActive(false)
     lastMediaAt.current = 0
-  }, [src])
+    sync.reset?.()
+  }, [src, sync.reset])
 
   // An HLS playlist delivers a segment every few seconds. Ten seconds of
   // silence means paused, buffering or stopped — long enough not to trip on a
@@ -307,14 +311,16 @@ export default function WatchModal({
 
     const fraction = sync.duration ? sync.duration * 0.6 : 120
     const check = setInterval(() => {
-      if (position < fraction) return
+      // Read through the ref: `position` changes four times a second, so
+      // depending on it tore this interval down before it could ever fire.
+      if (positionRef.current < fraction) return
       clearInterval(check)
       setAutoMarked(true)
       onMarkWatched(kind === 'series' ? season : null, kind === 'series' ? episode : null)
     }, 1000)
     watchedTimer.current = check
     return () => clearInterval(check)
-  }, [src, onMarkWatched, autoMarked, kind, season, episode, position, sync.duration])
+  }, [src, onMarkWatched, autoMarked, kind, season, episode, sync.duration])
 
   // Dismiss the loading veil. Provider pages commonly never fire a clean
   // `load`: the ad blocker cancels and hangs sub-resources, so the page is
@@ -541,6 +547,9 @@ export default function WatchModal({
           <webview
             ref={webviewRef}
             key={`${sourceId}-${season}-${episode}-${reloadKey}`}
+            // preload before src: React sets attributes in order, and the guest
+            // must already know its preload when the first navigation starts.
+            preload={api.player.webviewPreload}
             src={src}
             // The dedicated partition is where the EasyList-grade blocker
             // lives — ads are cancelled at the network layer, so ad scripts
@@ -548,9 +557,6 @@ export default function WatchModal({
             // main process denies every popup these frames spawn too, so the
             // webview needs no allowpopups attribute (its absence denies them).
             partition="persist:player"
-            // Guest preload: forwards the provider's postMessage playback
-            // position to the host so the subtitle clock is the real one.
-            preload={api.player.webviewPreload}
             className="h-full w-full"
             onLoad={() => setLoading(false)}
             onError={() => {

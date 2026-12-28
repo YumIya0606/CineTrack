@@ -41,6 +41,8 @@ export interface PlayerSync {
    * bridge. See the note on usePlayerSync.
    */
   push?: (raw: unknown) => void
+  /** Forget the last position — used when the source or episode changes. */
+  reset?: () => void
 }
 
 export interface Normalized {
@@ -165,6 +167,13 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
   // Kept in a ref so the interval below never closes over stale values.
   const live = useRef(state)
   live.current = state
+  /**
+   * Consecutive zero reports. A provider that re-mounts its player briefly
+   * reports 0, which would yank the overlay to the top for a frame; a user
+   * who seeks to the start reports 0 and keeps reporting it. So the first two
+   * zeros are ignored and anything longer is honoured as a real seek.
+   */
+  const zeroStreak = useRef(0)
 
   /**
    * The provider's webview is a separate document: the embeds postMessage to
@@ -178,13 +187,13 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
     if (!n) return
 
     setState(prev => {
-      // Ignore a regression to zero — a provider that re-mounts briefly
-      // reports 0, and honouring that would yank the subtitle overlay to the
-      // top of the film for a frame.
-      const nextTime =
-        n.currentTime !== null && n.currentTime === 0 && prev.currentTime
-          ? prev.currentTime
-          : n.currentTime
+      let nextTime = n.currentTime
+      if (n.currentTime === 0 && prev.currentTime) {
+        zeroStreak.current += 1
+        if (zeroStreak.current < 3) nextTime = prev.currentTime
+      } else {
+        zeroStreak.current = 0
+      }
 
       const duration = n.duration && n.duration > 0 ? n.duration : prev.duration
 
@@ -209,7 +218,12 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
     return () => target.removeEventListener('message', onMessage)
   }, [target, push])
 
-  return { ...state, push }
+  const reset = useCallback(() => {
+    zeroStreak.current = 0
+    setState({ synced: false, source: null, currentTime: null, duration: null, playing: false })
+  }, [])
+
+  return { ...state, push, reset }
 }
 
 /**

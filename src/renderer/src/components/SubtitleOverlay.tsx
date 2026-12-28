@@ -394,6 +394,10 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
               ) : (
                 <button
                   onClick={() => {
+                    if (!clockEstimated) {
+                      setNote('The player reports its own time here — nothing to re-anchor')
+                      return
+                    }
                     setClockDraft(formatClock(position))
                     setEditingClock(true)
                   }}
