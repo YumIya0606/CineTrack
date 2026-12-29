@@ -16,6 +16,7 @@ import {
   coerceAppearance,
   cueBoxStyle,
   cueContainerClass,
+  cueContainerStyle,
   type SubtitleAppearance
 } from '../lib/subtitleStyle'
 
@@ -388,7 +389,8 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
-            className={cueContainerClass(appearance)}
+            className={cueContainerClass()}
+            style={cueContainerStyle(appearance)}
           >
             <div style={cueBoxStyle(appearance)}>{activeCue.text}</div>
           </motion.div>
@@ -790,23 +792,23 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                         />
                       ))}
                     </div>
-                    <div className="ml-auto flex items-center gap-1">
-                      {(['bottom', 'middle'] as const).map(pos => (
-                        <button
-                          key={pos}
-                          onClick={() => patchAppearance({ position: pos })}
-                          className={cn(
-                            'rounded-md border px-2 py-0.5 text-[10px] capitalize transition',
-                            appearance.position === pos
-                              ? 'border-gold/60 bg-gold/15 text-gold'
-                              : 'border-line bg-surface text-ink-soft hover:border-gold/40'
-                          )}
-                        >
-                          {pos}
-                        </button>
-                      ))}
-                    </div>
                   </div>
+
+                  <label className="flex items-center gap-2 text-[10.5px] text-ink-soft">
+                    <span className="w-14">From bottom</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={45}
+                      step={1}
+                      value={appearance.bottomPct}
+                      onChange={e => patchAppearance({ bottomPct: Number(e.target.value) })}
+                      className="h-1 flex-1 cursor-pointer accent-gold"
+                    />
+                    <span className="w-9 text-right tabular-nums text-ink-dim">
+                      {appearance.bottomPct}%
+                    </span>
+                  </label>
 
                   <div className="flex items-center gap-2 text-[10.5px] text-ink-soft">
                     <button

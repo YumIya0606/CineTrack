@@ -15,8 +15,10 @@ export interface SubtitleAppearance {
   color: string
   /** 0 = no plate behind the text, 1 = solid black. */
   backgroundOpacity: number
-  /** Where the caption sits over the player. */
-  position: 'bottom' | 'middle'
+  /** How far the caption floats above the bottom edge, % of the player height.
+   *  0 glues it to the bottom; the range stops short of the middle so the
+   *  default bottom placement is always the sensible one. */
+  bottomPct: number
   /** 400 normal … 800 extra bold. */
   weight: number
   /** Dark outline + shadow so the text stays readable on bright scenes. */
@@ -29,7 +31,7 @@ export const DEFAULT_APPEARANCE: SubtitleAppearance = {
   sizePx: 17,
   color: '#ffffff',
   backgroundOpacity: 0.75,
-  position: 'bottom',
+  bottomPct: 5,
   weight: 500,
   outline: true,
   maxWidthPct: 80
@@ -58,7 +60,15 @@ export function coerceAppearance(raw: unknown): SubtitleAppearance {
     sizePx: clamp(Number(o.sizePx ?? d.sizePx), 12, 40),
     color: typeof o.color === 'string' && HEX.test(o.color) ? o.color : d.color,
     backgroundOpacity: clamp(Number(o.backgroundOpacity ?? d.backgroundOpacity), 0, 1),
-    position: o.position === 'middle' ? 'middle' : 'bottom',
+    // `position` is the old bottom/middle flag still sitting in existing
+    // settings rows; fold it into the new height-from-bottom value.
+    bottomPct: clamp(
+      Number(
+        o.bottomPct ?? ((o as { position?: string }).position === 'middle' ? 45 : d.bottomPct)
+      ),
+      0,
+      45
+    ),
     weight: clamp(Number(o.weight ?? d.weight), 400, 800),
     outline: o.outline === undefined ? d.outline : Boolean(o.outline),
     maxWidthPct: clamp(Number(o.maxWidthPct ?? d.maxWidthPct), 40, 96)
@@ -87,11 +97,14 @@ export function cueBoxStyle(a: SubtitleAppearance): Record<string, string | numb
   }
 }
 
-/** Vertical placement classes for the cue container. */
-export function cueContainerClass(a: SubtitleAppearance): string {
-  return a.position === 'middle'
-    ? 'pointer-events-none absolute inset-x-0 top-1/2 z-10 flex -translate-y-1/2 justify-center px-6'
-    : 'pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center px-8'
+/** Vertical placement of the cue container. */
+export function cueContainerClass(): string {
+  return 'pointer-events-none absolute inset-x-0 z-10 flex justify-center px-8'
+}
+
+/** Height of the caption above the bottom edge. */
+export function cueContainerStyle(a: SubtitleAppearance): Record<string, string> {
+  return { bottom: `${a.bottomPct}%` }
 }
 
 /** Presets offered as swatches — keeps the picker readable. */

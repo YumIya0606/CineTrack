@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { cn } from '../lib/utils'
 import { api } from '../lib/api'
@@ -137,6 +138,13 @@ export default function WatchModal({
   const [episode, setEpisode] = useState(initialEpisode ?? 1)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  /**
+   * The guest player's own fullscreen. Electron stretches the <webview> over
+   * the whole window when its document goes fullscreen, which buried the
+   * subtitle overlay (and its controls) behind it — the captions vanished the
+   * moment you maximised the stream.
+   */
+  const [guestFullscreen, setGuestFullscreen] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [autoMarked, setAutoMarked] = useState(false)
   /** A failed mark-watched write, shown next to the retry button. */
@@ -427,6 +435,8 @@ export default function WatchModal({
   // and rebuild the webview listeners continuously.
   const syncPushRef = useRef(sync.push)
   syncPushRef.current = sync.push
+  const onGuestFullscreen = useCallback(() => setGuestFullscreen(true), [])
+  const onGuestLeaveFullscreen = useCallback(() => setGuestFullscreen(false), [])
   const onGuestIpc = useCallback((event: Event) => {
     const e = event as unknown as { channel?: string; args?: unknown[] }
     if (e.channel !== 'player-sync') return
@@ -451,6 +461,10 @@ export default function WatchModal({
       // it here as an ipc-message. This is what makes the subtitle position the
       // provider's real timestamp instead of a wall clock.
       wv.addEventListener('ipc-message', onGuestIpc as EventListener)
+      // The provider's fullscreen button is the only way to maximise the
+      // stream, so follow it and lift the overlay out of the modal.
+      wv.addEventListener('enter-html-full-screen', onGuestFullscreen)
+      wv.addEventListener('leave-html-full-screen', onGuestLeaveFullscreen)
     }
     // Never leave the spinner up for long — even if every event above is
     // swallowed, the player has to stay reachable.
@@ -463,13 +477,26 @@ export default function WatchModal({
         wv.removeEventListener('dom-ready', clearLoading)
         wv.removeEventListener('load', clearLoading)
         wv.removeEventListener('ipc-message', onGuestIpc as EventListener)
+        wv.removeEventListener('enter-html-full-screen', onGuestFullscreen)
+        wv.removeEventListener('leave-html-full-screen', onGuestLeaveFullscreen)
       }
       if (veilTimer.current) {
         clearTimeout(veilTimer.current)
         veilTimer.current = null
       }
     }
-  }, [src, reloadKey, clearLoading])
+  }, [src, reloadKey, clearLoading, onGuestFullscreen, onGuestLeaveFullscreen])
+
+  // Escape leaves the guest's fullscreen too, or the modal would close behind a
+  // still-fullscreen player. Main clears it for us when the window is resized.
+  useEffect(() => {
+    if (!guestFullscreen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setGuestFullscreen(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [guestFullscreen])
 
   // Manual "Mark watched" must claim the same one-shot the auto-timer uses,
   // otherwise a click inside the 90s window is followed by the timer firing
@@ -510,6 +537,30 @@ export default function WatchModal({
   }, [tmdbId])
 
   if (!tmdbId || !src) return null
+
+  const subtitleOverlay = (
+    <SubtitleOverlay
+      tmdbId={tmdbId}
+      imdbId={imdbId ?? null}
+      kind={kind}
+      season={kind === 'series' ? season : null}
+      episode={kind === 'series' ? episode : null}
+      position={position}
+      exactClock={sync.synced && sync.currentTime != null}
+      clockEstimated={!(sync.synced && sync.currentTime != null)}
+      onSetClock={seconds => wall.setClock(seconds)}
+      visible={subtitlesOn && !loading}
+      language={subtitleLang}
+      onLanguageChange={lang => {
+        setSubtitleLang(lang)
+        persistSubPrefs(lang, subtitlesOn)
+      }}
+      onVisibilityChange={on => {
+        setSubtitlesOn(on)
+        persistSubPrefs(subtitleLang, on)
+      }}
+    />
+  )
 
   return (
     <motion.div
@@ -715,29 +766,18 @@ export default function WatchModal({
               exposes no <video> we can read (verified against the live
               providers), so the overlay drives off our own clock and the user
               calibrates it with Sync. */}
-          {tmdbId !== null && (
-            <SubtitleOverlay
-              tmdbId={tmdbId}
-              imdbId={imdbId ?? null}
-              kind={kind}
-              season={kind === 'series' ? season : null}
-              episode={kind === 'series' ? episode : null}
-              position={position}
-              exactClock={sync.synced && sync.currentTime != null}
-              clockEstimated={!(sync.synced && sync.currentTime != null)}
-              onSetClock={seconds => wall.setClock(seconds)}
-              visible={subtitlesOn && !loading}
-              language={subtitleLang}
-              onLanguageChange={lang => {
-                setSubtitleLang(lang)
-                persistSubPrefs(lang, subtitlesOn)
-              }}
-              onVisibilityChange={on => {
-                setSubtitlesOn(on)
-                persistSubPrefs(subtitleLang, on)
-              }}
-            />
-          )}
+          {tmdbId !== null &&
+            (guestFullscreen
+              ? // Electron paints the fullscreened guest above everything inside
+                // the modal, so in fullscreen the captions (and their controls)
+                // move to their own layer on top of the document.
+                createPortal(
+                  <div className="pointer-events-none fixed inset-0 z-[2147483647]">
+                    {subtitleOverlay}
+                  </div>,
+                  document.body
+                )
+              : subtitleOverlay)}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-5 py-2.5 text-[10.5px] text-ink-dim">
