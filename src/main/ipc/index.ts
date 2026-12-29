@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, app } from 'electron'
+import { ipcMain, dialog, shell, app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { pathToFileURL } from 'url'
@@ -335,6 +335,33 @@ export function registerIpcHandlers(): void {
     shell.openPath(getDataDir())
   })
   ipcMain.handle(IPC.APP_VERSION, () => app.getVersion())
+
+  /* ---------- Custom title bar ---------- */
+
+  // The window is frameless (main/window.ts), so the renderer's own title bar
+  // has to drive minimise/maximise/close. Everything resolves the window from
+  // the sender rather than a captured reference: there is one window today,
+  // but a captured reference is the kind of thing that breaks when a second
+  // one appears.
+  const senderWindow = (event: Electron.IpcMainInvokeEvent): BrowserWindow | null =>
+    BrowserWindow.fromWebContents(event.sender)
+
+  ipcMain.handle(IPC.WINDOW_MINIMIZE, event => {
+    senderWindow(event)?.minimize()
+  })
+  ipcMain.handle(IPC.WINDOW_TOGGLE_MAXIMIZE, event => {
+    const win = senderWindow(event)
+    if (!win) return false
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+    return win.isMaximized()
+  })
+  ipcMain.handle(IPC.WINDOW_CLOSE, event => {
+    // Same path as the old native close button: window.ts turns this into a
+    // hide-to-tray instead of a quit.
+    senderWindow(event)?.close()
+  })
+  ipcMain.handle(IPC.WINDOW_IS_MAXIMIZED, event => senderWindow(event)?.isMaximized() ?? false)
 
   /* ---------- Ad blocker ---------- */
   ipcMain.handle(IPC.ADBLOCK_SET, async (_e, on: boolean) => {

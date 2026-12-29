@@ -347,6 +347,20 @@ const api = {
     openDataDir: (): Promise<void> => ipcRenderer.invoke(IPC.APP_OPEN_DATA_DIR),
     version: (): Promise<string> => ipcRenderer.invoke(IPC.APP_VERSION)
   },
+  /** Frameless window controls, driven by the custom title bar. */
+  win: {
+    minimize: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_MINIMIZE),
+    toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_TOGGLE_MAXIMIZE),
+    close: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_CLOSE),
+    isMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+    onMaximizedChange: (cb: (maximized: boolean) => void): (() => void) => {
+      const listener = (_e: unknown, maximized: boolean) => cb(maximized)
+      ipcRenderer.on(IPC.WINDOW_MAXIMIZED_CHANGED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.WINDOW_MAXIMIZED_CHANGED, listener)
+      }
+    }
+  },
   adblock: {
     set: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.ADBLOCK_SET, on),
     status: (): Promise<boolean> => ipcRenderer.invoke(IPC.ADBLOCK_STATUS)

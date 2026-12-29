@@ -48,6 +48,16 @@ export default function BulkAddModal() {
 
   const [selected, setSelected] = useState<Map<string, CatalogItem>>(new Map())
   const [working, setWorking] = useState(false)
+
+  // Escape closes the dialog unless a bulk add is in flight.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && !working) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, working, setOpen])
   const [resultMsg, setResultMsg] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   /** Bumped per resolve run so a superseded pass can't write into state. */
@@ -229,6 +239,7 @@ const pasteUnmatched = useMemo(
     <AnimatePresence>
       {open && (
         <motion.div
+          data-overlay
           className="fixed inset-0 z-40 flex items-center justify-center"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

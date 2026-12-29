@@ -49,7 +49,8 @@ export function PersonModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 backdrop-blur-sm"
+      data-overlay
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 pt-12 backdrop-blur-sm"
       onClick={onClose}
     >
       <motion.div
@@ -175,7 +176,8 @@ export function CollectionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 backdrop-blur-sm"
+      data-overlay
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 pt-12 backdrop-blur-sm"
       onClick={onClose}
     >
       <motion.div
@@ -436,7 +438,8 @@ function BrowseModalShell({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 backdrop-blur-sm"
+      data-overlay
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-8 pt-12 backdrop-blur-sm"
       onClick={onClose}
     >
       <motion.div

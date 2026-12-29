@@ -12,7 +12,7 @@ export default function LoadingScreen() {
 
   return (
     <motion.div
-      className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-canvas"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-canvas"
       initial={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}

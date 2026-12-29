@@ -223,6 +223,15 @@ export default function CommandPalette() {
     setOpen(false)
   }
 
+  /**
+   * Keyboard handling lives on the card, which only receives the event while
+   * focus is inside it. A click on a row or on the scrollbar blurred the input
+   * to <body>, and Escape / the arrows then did nothing at all. So the same
+   * handler is mirrored on the window while the palette is open.
+   */
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const keyRef = useRef<(e: React.KeyboardEvent) => void>(() => undefined)
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
@@ -246,12 +255,26 @@ export default function CommandPalette() {
       setOpen(false)
     }
   }
+  keyRef.current = onKeyDown
+
+  useEffect(() => {
+    if (!open) return
+    const onWindowKey = (e: KeyboardEvent) => {
+      // Inside the card the React handler already took it.
+      const target = e.target
+      if (target instanceof Node && cardRef.current?.contains(target)) return
+      keyRef.current(e as unknown as React.KeyboardEvent)
+    }
+    window.addEventListener('keydown', onWindowKey)
+    return () => window.removeEventListener('keydown', onWindowKey)
+  }, [open])
 
   return (
     <>
     <AnimatePresence>
       {open && (
         <motion.div
+          data-overlay
           className="fixed inset-0 z-40 flex items-start justify-center pt-[12vh]"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -261,6 +284,7 @@ export default function CommandPalette() {
         >
           <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" />
           <motion.div
+            ref={cardRef}
             className="glass-strong relative flex h-fit max-h-[68vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
             initial={{ opacity: 0, y: -12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -295,7 +319,13 @@ export default function CommandPalette() {
             </div>
 
             {/* Results */}
-            <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-2">
+            <div
+              ref={listRef}
+              // Keep focus in the search field when a row is clicked: without
+              // this the input blurs and the arrow keys stop reaching the card.
+              onMouseDown={e => e.preventDefault()}
+              className="min-h-0 flex-1 overflow-y-auto p-2"
+            >
               {q && loading && (
                 <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-ink-dim">
                   <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-gold" />

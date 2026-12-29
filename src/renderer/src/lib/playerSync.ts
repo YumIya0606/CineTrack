@@ -185,15 +185,23 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
   const push = useCallback((raw: unknown) => {
     const n = normalizePlayerMessage(raw)
     if (!n) return
+    // A message read straight off the guest <video> is authoritative: its zero
+    // is a real seek to the start, and its time must be taken as-is.
+    const exact =
+      typeof raw === 'object' && raw !== null && (raw as Record<string, unknown>).exact === true
+    // The streak is tracked before setState so React's double-invoked updater
+    // in StrictMode can't count the same message twice.
+    let ignoreZero = false
+    if (!exact && n.currentTime === 0 && live.current.currentTime) {
+      zeroStreak.current += 1
+      ignoreZero = zeroStreak.current < 3
+    } else {
+      zeroStreak.current = 0
+    }
 
     setState(prev => {
-      let nextTime = n.currentTime
-      if (n.currentTime === 0 && prev.currentTime) {
-        zeroStreak.current += 1
-        if (zeroStreak.current < 3) nextTime = prev.currentTime
-      } else {
-        zeroStreak.current = 0
-      }
+      let nextTime = n.currentTime ?? prev.currentTime
+      if (ignoreZero) nextTime = prev.currentTime
 
       const duration = n.duration && n.duration > 0 ? n.duration : prev.duration
 
@@ -246,7 +254,11 @@ export interface WallClock {
   setClock: (seconds: number) => void
 }
 
-export function useWallClock(running: boolean, startAt = 0): WallClock {
+export function useWallClock(
+  running: boolean,
+  startAt = 0,
+  resetKey?: string | number
+): WallClock {
   const [position, setPosition] = useState(startAt)
   // The anchor is kept in refs so it can move without re-running the interval
   // effect, which would drop and re-create the timer on every seek.
@@ -258,20 +270,24 @@ export function useWallClock(running: boolean, startAt = 0): WallClock {
   // not from the original startAt or the caption would jump back to the 0:00
   // anchor every time the user paused.
   const lastKnown = useRef<number>(startAt)
-  const requested = useRef<number>(startAt)
-  const requestedChanged = useRef(false)
-  if (startAt !== requested.current) {
-    requested.current = startAt
-    requestedChanged.current = true
-  }
+  const liveKey = useRef<string | number | undefined>(resetKey)
 
-  const anchor = (seconds: number) => {
+  const anchor = useCallback((seconds: number) => {
     base.current = seconds
     started.current = Date.now()
     lastKnown.current = seconds
-    requestedChanged.current = false
     setPosition(seconds)
-  }
+  }, [])
+
+  // An anchor arriving from outside takes effect immediately, running or not.
+  // This used to be read inside the running effect, which only re-ran when
+  // `running` changed — so a resume point that landed a moment after the modal
+  // opened (while media was already flowing) was ignored until the next pause,
+  // and the captions for the whole first stretch were at 0:00.
+  useEffect(() => {
+    liveKey.current = resetKey
+    anchor(startAt)
+  }, [startAt, resetKey, anchor])
 
   useEffect(() => {
     if (!running) {
@@ -283,9 +299,9 @@ export function useWallClock(running: boolean, startAt = 0): WallClock {
       )
       return
     }
-    // A fresh anchor (resume point arrived, or the user typed a time) wins over
-    // whatever the clock had; otherwise carry on from where it stopped.
-    anchor(requestedChanged.current ? requested.current : lastKnown.current)
+    // Carry on from where the clock stopped rather than from the original
+    // anchor, so a pause does not rewind the captions.
+    anchor(lastKnown.current)
     timer.current = setInterval(() => {
       const p = base.current + (Date.now() - started.current) / 1000
       lastKnown.current = p
@@ -295,7 +311,7 @@ export function useWallClock(running: boolean, startAt = 0): WallClock {
       if (timer.current) clearInterval(timer.current)
       timer.current = null
     }
-  }, [running])
+  }, [running, anchor])
 
   return { position, setClock: anchor }
 }

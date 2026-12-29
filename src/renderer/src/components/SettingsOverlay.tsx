@@ -22,6 +22,17 @@ const TABS: { id: Tab; label: string }[] = [
 export default function SettingsOverlay() {
   const open = useUI(s => s.settingsOpen)
   const setOpen = useUI(s => s.setSettingsOpen)
+
+  // Escape closes the panel — the one affordance every other overlay had and
+  // this, the largest one, did not.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, setOpen])
   const setReduceMotion = useUI(s => s.setReduceMotion)
   const backfillRuntimes = useData(s => s.backfillRuntimes)
   const [tab, setTab] = useState<Tab>('catalog')
@@ -223,6 +234,7 @@ api.settings.get<string>('subtitles.language').then(l => {
     <AnimatePresence>
       {open && (
         <motion.div
+          data-overlay
           className="fixed inset-0 z-30 flex items-center justify-center"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

@@ -278,6 +278,13 @@ export interface CineTrackApi {
   app: {
     openDataDir: () => Promise<void>
     version: () => Promise<string>
+  }
+  win: {
+    minimize: () => Promise<void>
+    toggleMaximize: () => Promise<boolean>
+    close: () => Promise<void>
+    isMaximized: () => Promise<boolean>
+    onMaximizedChange: (cb: (maximized: boolean) => void) => () => void
   },
   adblock: {
     set: (on: boolean) => Promise<void>

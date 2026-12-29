@@ -50,6 +50,7 @@ export default function ShortcutsOverlay() {
     <AnimatePresence>
       {open && (
         <motion.div
+          data-overlay
           className="fixed inset-0 z-[65] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

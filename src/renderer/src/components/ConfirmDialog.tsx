@@ -34,6 +34,7 @@ export default function ConfirmDialog({
     <AnimatePresence>
       {open && (
         <motion.div
+          data-overlay
           className="fixed inset-0 z-[60] flex items-center justify-center p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

@@ -148,6 +148,15 @@ export default function WatchModal({
   const [subtitleLang, setSubtitleLang] = useState('en')
   /** Seconds the last session reached — the anchor for the subtitle clock. */
   const [resumeAt, setResumeAt] = useState(0)
+  // Which stream the anchor belongs to, so a source/episode change drops it.
+  const [resumeAtSrc, setResumeAtSrc] = useState<string | null>(null)
+  // Saves stay off until the restore has been read.
+  const [resumeReady, setResumeReady] = useState(false)
+  const cancelledRestore = useRef(false)
+  // Set when the modal starts closing: the exit animation keeps this component
+  // mounted, and a save firing then would put back the resume point that
+  // handleClose has just cleared.
+  const closing = useRef(false)
 
   // Honour the saved default, and remember a language choice made in the picker.
   useEffect(() => {
@@ -189,41 +198,68 @@ export default function WatchModal({
   useEffect(() => {
     if (tmdbId === null || resumed.current) return
     resumed.current = true
-    getResumePoint(tmdbId, kind).then(pos => {
-      if (!pos) return
-      if (pos.sourceId && SOURCES.some(s => s.id === pos.sourceId)) setSourceId(pos.sourceId)
-      if (kind === 'series') {
-        if (pos.season) setSeason(Math.min(pos.season, seasonCount))
-        if (pos.episode) setEpisode(pos.episode)
-      }
-      // Anchor the subtitle clock where the last session stopped. Without
-      // this the clock started at 0 while the stream resumed mid-film, so the
-      // captions were minutes behind after every quit.
-      if (typeof pos.elapsedSec === 'number' && pos.elapsedSec > 3) setResumeAt(pos.elapsedSec)
-    })
-  }, [tmdbId, kind, seasonCount])
+    getResumePoint(tmdbId, kind)
+      .then(pos => {
+        if (!pos) return
+        const nextSource = pos.sourceId && SOURCES.some(s => s.id === pos.sourceId) ? pos.sourceId : sourceId
+        const nextSeason = kind === 'series' && pos.season ? Math.min(pos.season, seasonCount) : season
+        const nextEpisode = kind === 'series' && pos.episode ? pos.episode : episode
+        if (nextSource !== sourceId) setSourceId(nextSource)
+        if (kind === 'series') {
+          if (nextSeason !== season) setSeason(nextSeason)
+          if (nextEpisode !== episode) setEpisode(nextEpisode)
+        }
+        // Anchor the subtitle clock where the last session stopped. Without
+        // this the clock started at 0 while the stream resumed mid-film, so the
+        // captions were minutes behind after every quit.
+        //
+        // The anchor is tagged with the stream it belongs to: it must not leak
+        // into the next episode, which starts at its own 0:00.
+        if (typeof pos.elapsedSec === 'number' && pos.elapsedSec > 3) {
+          const srcFor = SOURCES.find(s => s.id === nextSource)
+          const key =
+            srcFor && tmdbId !== null
+              ? kind === 'series'
+                ? srcFor.tv(tmdbId, nextSeason, nextEpisode)
+                : srcFor.movie(tmdbId)
+              : null
+          setResumeAtSrc(key)
+          setResumeAt(pos.elapsedSec)
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        // Only now may the save effects write: before the restore lands,
+        // `positionRef` is still 0 and a save would overwrite the resume point
+        // we are about to read.
+        if (!cancelledRestore.current) setResumeReady(true)
+      })
+  }, [tmdbId, kind, seasonCount, sourceId, season, episode])
 
-  // Persist the current position whenever it changes.
+  // Persist the current position whenever the user picks a different source or
+  // episode. Gated on the restore landing first, and on the modal not closing.
   useEffect(() => {
-    if (tmdbId === null) return
+    if (tmdbId === null || !resumeReady || closing.current) return
     const t = setTimeout(() => {
+      if (closing.current) return
       saveResumePoint(tmdbId, kind, {
         sourceId,
         season,
         episode,
         elapsedSec: Math.round(positionRef.current),
         updatedAt: Date.now()
-      })
+      }).catch(() => undefined)
     }, 400)
     return () => clearTimeout(t)
-  }, [tmdbId, kind, sourceId, season, episode])
+  }, [tmdbId, kind, sourceId, season, episode, resumeReady])
 
   // And keep the elapsed seconds fresh while playing. 5 s is the trade: a
   // write every 5 s costs nothing, and a quit loses at most 5 seconds of
   // anchor, which is inside a typical subtitle's own jitter.
   useEffect(() => {
-    if (tmdbId === null || !src) return
+    if (tmdbId === null || !src || !resumeReady) return
     const t = setInterval(() => {
+      if (closing.current) return
       saveResumePoint(tmdbId, kind, {
         sourceId,
         season,
@@ -233,7 +269,7 @@ export default function WatchModal({
       }).catch(() => undefined)
     }, 5000)
     return () => clearInterval(t)
-  }, [tmdbId, kind, sourceId, season, episode, src])
+  }, [tmdbId, kind, sourceId, season, episode, src, resumeReady])
 
   // Playback position.
   //
@@ -280,6 +316,9 @@ export default function WatchModal({
     setMediaActive(false)
     lastMediaAt.current = 0
     sync.reset?.()
+    // A new episode is a new viewing: the one-shot that logged the previous
+    // episode must not keep this one from ever being marked watched.
+    setAutoMarked(false)
   }, [src, sync.reset])
 
   // An HLS playlist delivers a segment every few seconds. Ten seconds of
@@ -293,7 +332,10 @@ export default function WatchModal({
     return () => clearInterval(t)
   }, [mediaActive])
 
-  const wall = useWallClock(mediaActive && !!src, resumeAt)
+  // The anchor only applies to the stream that saved it; any other source or
+  // episode starts at 0:00 instead of inheriting the last one's position.
+  const anchorForThisStream = resumeAtSrc !== null && resumeAtSrc === src ? resumeAt : 0
+  const wall = useWallClock(mediaActive && !!src, anchorForThisStream, src ?? undefined)
   const position = sync.synced && sync.currentTime != null ? sync.currentTime : wall.position
   // Keep the newest value in a ref for the save interval below; a dependency on
   // `position` would re-create the timer four times a second.
@@ -399,7 +441,8 @@ export default function WatchModal({
   }
 
   const handleClose = () => {
-    if (autoMarked && tmdbId) clearResumePoint(tmdbId, kind).catch(() => {})
+    closing.current = true
+    if (autoMarked && tmdbId) clearResumePoint(tmdbId, kind).catch(() => undefined)
     onClose()
   }
 
@@ -422,6 +465,7 @@ export default function WatchModal({
 
   return (
     <motion.div
+      data-overlay
       className="fixed inset-0 z-[60] flex items-center justify-center p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

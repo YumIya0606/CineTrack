@@ -83,6 +83,12 @@ export const IPC = {
   DIALOG_OPEN_FILE: 'dialog:openFile',
   APP_OPEN_DATA_DIR: 'app:openDataDir',
   APP_VERSION: 'app:version',
+  // Frameless window controls (the app draws its own title bar).
+  WINDOW_MINIMIZE: 'window:minimize',
+  WINDOW_TOGGLE_MAXIMIZE: 'window:toggleMaximize',
+  WINDOW_CLOSE: 'window:close',
+  WINDOW_IS_MAXIMIZED: 'window:isMaximized',
+  WINDOW_MAXIMIZED_CHANGED: 'window:maximizedChanged',
   ADBLOCK_SET: 'adblock:set',
   ADBLOCK_STATUS: 'adblock:status'
 } as const

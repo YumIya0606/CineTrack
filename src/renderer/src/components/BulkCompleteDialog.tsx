@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 
 function todayInput(): string {
@@ -31,6 +31,15 @@ export function BulkCompleteDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Escape closes the dialog, unless a write is in flight.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && !busy) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, onClose])
+
   const run = async () => {
     if (!dateVal || busy) return
     setBusy(true)
@@ -47,6 +56,7 @@ export function BulkCompleteDialog({
 
   return (
     <div
+      data-overlay
       className="fixed inset-0 z-[75] flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
       onClick={() => !busy && onClose()}
     >

@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell, nativeImage } from 'electron'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { isStreamFrame } from './stream-guard'
+import { IPC } from '@shared/ipc'
 import { hardenEmbedContents } from './embed-cleaner'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -26,6 +27,9 @@ export function createWindow(): BrowserWindow {
     minWidth: 1024,
     minHeight: 640,
     show: false,
+    // Frameless: the app draws its own title bar (renderer/components/
+    // TitleBar.tsx) so the chrome matches the UI instead of the OS one.
+    frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#0b0c0f',
     title: 'CineTrack',
@@ -41,6 +45,15 @@ export function createWindow(): BrowserWindow {
       webviewTag: true
     }
   })
+
+  // The custom title bar has to know when the window is maximised, because the
+  // restore glyph differs — and a double-click on the drag area changes it
+  // without the renderer ever seeing an event.
+  const sendMaxState = (): void => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.WINDOW_MAXIMIZED_CHANGED, win.isMaximized())
+  }
+  win.on('maximize', sendMaxState)
+  win.on('unmaximize', sendMaxState)
 
   win.on('ready-to-show', () => {
     if (isHeadless) {

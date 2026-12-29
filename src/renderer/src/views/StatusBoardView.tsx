@@ -453,7 +453,7 @@ export default function StatusBoardView() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.16 }}
-            className="glass-strong sticky top-[76px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-gold/30 px-3.5 py-2.5 shadow-2xl"
+            className="glass-strong sticky top-[108px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-gold/30 px-3.5 py-2.5 shadow-2xl"
           >
             <span className="text-xs font-semibold text-gold">
               {selectedIds.size} selected

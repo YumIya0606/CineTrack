@@ -515,7 +515,7 @@ const confirmDate = async () => {
 
             <button
               onClick={closeDetail}
-              className="absolute right-4 top-4 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-ink-soft backdrop-blur transition hover:border-gold hover:text-gold"
+              className="absolute right-5 top-16 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/45 text-ink-soft backdrop-blur transition hover:border-gold hover:text-gold"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
                 <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />

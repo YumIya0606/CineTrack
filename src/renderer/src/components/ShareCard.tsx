@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useData } from '../store'
 import { formatTotalRuntime } from '@shared/utils'
@@ -13,6 +13,15 @@ const H = 675
  * the user just saves the PNG and shares it where they like.
  */
 export default function ShareCard({ onClose }: { onClose: () => void }) {
+  // Escape closes the share sheet, like every other overlay.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   const stats = useData(s => s.stats)
   const library = useData(s => s.library)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -138,6 +147,7 @@ export default function ShareCard({ onClose }: { onClose: () => void }) {
 
   return (
     <motion.div
+      data-overlay
       className="fixed inset-0 z-[55] flex items-center justify-center p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

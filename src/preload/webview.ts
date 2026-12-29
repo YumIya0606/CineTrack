@@ -9,11 +9,12 @@
  *    never fired for them. This preload hears the guest's messages and forwards
  *    each payload; WatchModal hands it to usePlayerSync().push().
  *
- * 2. `player-video` — the <video> element itself. Every one of these embeds is
- *    an HLS/DASH player under the hood, and whatever library drives it (hls.js,
- *    video.js, a native <video>, JW) ends at an HTMLVideoElement in the guest
- *    document. A preload runs in an isolated world but shares the DOM, so it
- *    can read `currentTime`, `duration` and `paused` straight off that element.
+ * 2. the <video> element itself, reported on that same channel with
+ *    `exact: true`. Every one of these embeds is an HLS/DASH player under the
+ *    hood, and whatever library drives it (hls.js, video.js, a native <video>,
+ *    JW) ends at an HTMLVideoElement in the guest document. A preload runs in
+ *    an isolated world but shares the DOM, so it can read `currentTime`,
+ *    `duration` and `paused` straight off that element.
  *
  * That second signal is what makes the subtitle clock the real stream time on
  * the sources that never postMessage (VidLink, VidFast): it follows a seek and
@@ -81,8 +82,45 @@ function findMainVideo(doc: Document): HTMLVideoElement | null {
 }
 
 let lastSent = ''
-/** Whether the guest could find a readable video at all, sent once to the host. */
-let reportedNone = false
+let watched: HTMLVideoElement | null = null
+
+/**
+ * Report one video's state. `exact` tells the host these numbers came from the
+ * element itself, not from a provider's guessed postMessage — so a zero is a
+ * real seek to the start and must be honoured at once, not filtered out as a
+ * re-mount flap.
+ */
+function pushState(v: HTMLVideoElement, force = false): void {
+  const payload = {
+    event: v.paused || v.ended ? 'pause' : 'timeupdate',
+    currentTime: v.currentTime,
+    duration: v.duration,
+    paused: v.paused,
+    ended: v.ended,
+    exact: true
+  }
+  // 4 reports a second is plenty for a subtitle cue; skip identical frames so
+  // a paused player does not spam the IPC channel. A real event (seek, play,
+  // pause) always goes through.
+  const key = `${payload.currentTime.toFixed(2)}|${payload.paused}|${payload.ended}|${payload.duration}`
+  if (!force && key === lastSent) return
+  lastSent = key
+  try {
+    ipcRenderer.sendToHost('player-sync', payload)
+  } catch {
+    /* the guest is tearing down */
+  }
+}
+
+/** Attach the event listeners that make a seek or a pause report instantly. */
+function watch(v: HTMLVideoElement): void {
+  if (watched === v) return
+  watched = v
+  lastSent = ''
+  for (const ev of ['play', 'pause', 'seeked', 'ended', 'durationchange']) {
+    v.addEventListener(ev, () => pushState(v, true))
+  }
+}
 
 setInterval(() => {
   let v: HTMLVideoElement | null = null
@@ -91,37 +129,7 @@ setInterval(() => {
   } catch {
     return
   }
-
-  if (!v) {
-    if (!reportedNone) {
-      reportedNone = true
-      try {
-        ipcRenderer.sendToHost('player-video', { found: false })
-      } catch {
-        /* ignore */
-      }
-    }
-    return
-  }
-  reportedNone = false
-
-  // Sent on the same channel as the provider messages: the host already
-  // normalizes that shape, and one channel means one place to debug.
-  const payload = {
-    event: v.paused || v.ended ? 'pause' : 'timeupdate',
-    currentTime: v.currentTime,
-    duration: v.duration,
-    paused: v.paused,
-    ended: v.ended
-  }
-  // 4 reports a second is plenty for a subtitle cue; skip identical frames so
-  // a paused player does not spam the IPC channel.
-  const key = `${payload.currentTime.toFixed(2)}|${payload.paused}|${payload.ended}|${payload.duration}`
-  if (key === lastSent) return
-  lastSent = key
-  try {
-    ipcRenderer.sendToHost('player-sync', payload)
-  } catch {
-    /* the guest is tearing down */
-  }
+  if (!v) return
+  watch(v)
+  pushState(v)
 }, 250)

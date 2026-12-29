@@ -155,12 +155,18 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
   }, [note])
 
   // Restore a cached track on open — no network, works offline.
+  //
+  // The token guards a race: a cache lookup that resolves after the user has
+  // already picked or imported a track would otherwise overwrite their choice
+  // (possibly with null, blanking the subtitles they just asked for).
+  const trackToken = useRef(0)
   useEffect(() => {
     let cancelled = false
+    const token = ++trackToken.current
     api.subtitles
       .cached(tmdbId, kind, language, season, episode)
       .then(t => {
-        if (!cancelled) setTrack(t)
+        if (!cancelled && token === trackToken.current) setTrack(t)
       })
       .catch(() => undefined)
     return () => {
@@ -226,7 +232,10 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
       return
     }
     const before = offset
-    const next = Math.max(-600, Math.min(600, offset + (position - activeCue.start)))
+    // The cue on screen was chosen with the delay already applied, so the new
+    // delay is the gap between "now" and that cue's start — adding it to the
+    // current delay again double-counted it and left the line `offset` late.
+    const next = Math.max(-600, Math.min(600, position - activeCue.start))
     persistOffset(next)
     const line = activeCue.text.split('\n').join(' ').slice(0, 42)
     setNote(
@@ -296,6 +305,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
       setError(null)
       try {
         const loaded = await api.subtitles.load(candidate, tmdbId, kind, season, episode)
+        trackToken.current++
         setTrack(loaded)
         setPickerOpen(false)
         persistOffset(0)
@@ -333,6 +343,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
         setPickerOpen(true)
         return
       }
+      trackToken.current++
       setTrack(res.track)
       setPickerOpen(false)
       persistOffset(0)
@@ -366,8 +377,12 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
         )}
       </AnimatePresence>
 
-      {/* ---------- Controls strip ---------- */}
-      <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
+      {/* ---------- Controls strip ----------
+          The row is pointer-events-none with only the pills clickable: it sits
+          over the player's own top-right corner, and a transparent row that
+          swallowed clicks would make the embed's controls unreachable. */}
+      <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-1.5">
         {track && (
           <>
             {/* The clock the overlay is actually using. When it is our own
@@ -520,6 +535,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
           </svg>
           {track ? 'CC' : 'Subtitles'}
         </button>
+        </div>
       </div>
 
       {/* ---------- Candidate picker ---------- */}

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import TopBar from './components/TopBar'
+import TitleBar from './components/TitleBar'
 import CommandPalette from './components/CommandPalette'
 import BulkAddModal from './components/BulkAddModal'
 import DetailPanel from './components/DetailPanel'
@@ -113,14 +114,16 @@ export default function App() {
       // Escape must not close the detail panel while the notes box has focus:
       // React doesn't fire onBlur on unmount, so the only save trigger is
       // skipped and the typed text is lost.
+      // Any modal on screen owns Escape and the shortcuts. Without this,
+      // Escape inside a dialog also closed the detail panel behind it, and a
+      // digit key switched view underneath the dialog the user was reading.
+      const modalOpen = document.querySelector('[data-overlay]') !== null
       if (e.code === 'Escape') {
-        // Overlays handle their own Escape; closing the detail panel behind
-        // them at the same time made one key press dismiss two surfaces.
-        if (commandOpen || shortcutsOpen) return
+        if (commandOpen || shortcutsOpen || modalOpen) return
         if (detailItem && !typing) closeDetail()
         return
       }
-      if (typing) return
+      if (typing || modalOpen) return
 
       // Quick view switching: 1–7
       if (e.code === 'Digit1') setView('home')
@@ -152,7 +155,7 @@ export default function App() {
           last row of a long board is never hidden underneath them. */}
       <main
         ref={scrollRef}
-        className="relative h-full overflow-y-auto pt-[84px]"
+        className="relative h-full overflow-y-auto pt-[120px]"
         style={{ paddingBottom: '7.5rem' }}
       >
         {/*
@@ -187,6 +190,7 @@ export default function App() {
       <SettingsOverlay />
       <ShortcutsOverlay />
       <LoadingScreen />
+      <TitleBar />
     </div>
   )
 }

@@ -41,6 +41,25 @@ function makeKey(tmdbId: number, kind: string): string {
   return `${kind}:${tmdbId}`
 }
 
+/**
+ * Serialises every write.
+ *
+ * Each call used to do its own load → modify → save, so two writes racing each
+ * other lost one of them: the 5 s interval and the save-on-source-change could
+ * overlap, and a close that cleared the entry could be undone by a write that
+ * had already read the old map. One promise chain per process fixes both.
+ */
+let writeQueue: Promise<unknown> = Promise.resolve()
+
+function enqueue<T>(work: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(work, work)
+  writeQueue = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
+
 export async function loadProgress(): Promise<ProgressMap> {
   try {
     const raw = await api.settings.get<ProgressMap>(KEY)
@@ -58,6 +77,9 @@ export async function loadProgress(): Promise<ProgressMap> {
 }
 
 export async function getResumePoint(tmdbId: number, kind: string): Promise<WatchPosition | null> {
+  // Read after any write that is already in flight, or a just-saved position
+  // would not be visible yet.
+  await writeQueue
   const all = await loadProgress()
   return all[makeKey(tmdbId, kind)] ?? null
 }
@@ -66,18 +88,22 @@ export async function getResumePoint(tmdbId: number, kind: string): Promise<Watc
  * Persists the current position. Debounced by the caller — every write is a
  * synchronous SQLite upsert, so coalescing matters on a scrubbing timeline.
  */
-export async function saveResumePoint(
+export function saveResumePoint(
   tmdbId: number,
   kind: string,
   pos: WatchPosition
 ): Promise<void> {
-  const all = await loadProgress()
-  all[makeKey(tmdbId, kind)] = { ...pos, updatedAt: Date.now() }
-  await api.settings.set(KEY, all)
+  return enqueue(async () => {
+    const all = await loadProgress()
+    all[makeKey(tmdbId, kind)] = { ...pos, updatedAt: Date.now() }
+    await api.settings.set(KEY, all)
+  })
 }
 
-export async function clearResumePoint(tmdbId: number, kind: string): Promise<void> {
-  const all = await loadProgress()
-  delete all[makeKey(tmdbId, kind)]
-  await api.settings.set(KEY, all)
+export function clearResumePoint(tmdbId: number, kind: string): Promise<void> {
+  return enqueue(async () => {
+    const all = await loadProgress()
+    delete all[makeKey(tmdbId, kind)]
+    await api.settings.set(KEY, all)
+  })
 }
