@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  unlinkSync,
+  statSync
+} from 'fs'
 import { join } from 'path'
 import { getDataDir } from '../db'
 import { getSetting } from '../db/queries'
@@ -122,8 +130,10 @@ export function cacheStats(): { files: number; bytes: number } {
   const files = readdirSync(dir).filter(f => f.endsWith('.json'))
   let bytes = 0
   for (const f of files) {
+    // statSync, not readFileSync: the size is all we want, and reading a full
+    // cache into memory to count it is a needless allocation spike.
     try {
-      bytes += readFileSync(join(dir, f)).length
+      bytes += statSync(join(dir, f)).size
     } catch {
       /* skip */
     }

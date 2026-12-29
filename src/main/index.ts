@@ -2,9 +2,9 @@ import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'path'
 import { createWindow, guardEmbeddedContents, setQuitting } from './window'
 import { registerIpcHandlers } from './ipc'
-import { initDatabase } from './db'
+import { initDatabase, closeDatabase } from './db'
 import { seedLocalCredentials } from './seed-credentials'
-import { startNotificationEngine } from './notifications'
+import { startNotificationEngine, stopNotificationEngine } from './notifications'
 import { setupAdBlocker } from './adblock'
 import { setupPlayerSignals } from './player-signals'
 import { autoBackupOnQuit } from './backup'
@@ -97,4 +97,13 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   setQuitting()
   autoBackupOnQuit()
+})
+
+// will-quit runs after every window is gone, so nothing can still be using the
+// database. Closing it checkpoints the write-ahead log into cinetrack.db — a
+// user who copies that one file otherwise gets a library missing the last
+// session — and stopping the hourly sweep keeps it off a torn-down handle.
+app.on('will-quit', () => {
+  stopNotificationEngine()
+  closeDatabase()
 })

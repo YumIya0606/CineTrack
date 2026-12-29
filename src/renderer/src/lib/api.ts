@@ -273,7 +273,7 @@ export interface CineTrackApi {
     setFolder: () => Promise<string | null>
     status: () => Promise<BackupStatus>
     setOnExit: (on: boolean) => Promise<void>
-    auto: (passphrase: string, folder: string) => Promise<{ path: string; size: number }>
+    auto: (passphrase: string) => Promise<{ path: string; size: number }>
   }
   app: {
     openDataDir: () => Promise<void>

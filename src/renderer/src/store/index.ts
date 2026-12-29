@@ -158,21 +158,23 @@ function reconcileLibrary(prev: LibraryItem[], next: LibraryItem[]): LibraryItem
   return next.map(item => {
     const old = prevByKey.get(libraryKey(item.id, item.tmdbId))
     if (!old) return item
-    if (
-      old.status === item.status &&
-      old.rating === item.rating &&
-      old.notes === item.notes &&
-      old.watchedAt === item.watchedAt &&
-      old.updatedAt === item.updatedAt &&
-      old.episodesWatched === item.episodesWatched &&
-      old.episodesTotal === item.episodesTotal &&
-      old.playCount === item.playCount
-    ) {
-      return old
+    // Compare every field, not a hand-picked subset: a backfill writes catalog
+    // columns (runtime, IMDb id, poster) without touching library.updatedAt, so
+    // a fixed title stayed runtime-less on screen until the next restart.
+    const oldKeys = Object.keys(old as object)
+    const itemKeys = Object.keys(item as object)
+    if (oldKeys.length !== itemKeys.length) return item
+    for (const k of itemKeys) {
+      const a = (old as unknown as Record<string, unknown>)[k]
+      const b = (item as unknown as Record<string, unknown>)[k]
+      if (a !== b) return item
     }
-    return item
+    return old
   })
 }
+
+/** Guards against a slow library reload overwriting a newer one. */
+let loadSeq = 0
 
 export const useData = create<DataState>((set, get) => ({
   library: [],
@@ -181,7 +183,11 @@ export const useData = create<DataState>((set, get) => ({
   stats: null,
 
   loadLibrary: async () => {
+    // Sequence the reloads: two mutations in quick succession fire two list
+    // calls, and whichever resolves last used to win even if it was stale.
+    const seq = ++loadSeq
     const fresh = await api.library.list()
+    if (seq !== loadSeq) return
     const library = reconcileLibrary(get().library, fresh)
     set({ library, libraryIndex: buildIndex(library) })
   },

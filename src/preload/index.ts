@@ -340,8 +340,8 @@ const api = {
     setFolder: (): Promise<string | null> => ipcRenderer.invoke(IPC.BACKUP_SET_FOLDER),
     status: (): Promise<BackupStatus> => ipcRenderer.invoke(IPC.BACKUP_STATUS),
     setOnExit: (on: boolean): Promise<void> => ipcRenderer.invoke(IPC.BACKUP_SET_ON_EXIT, on),
-    auto: (passphrase: string, folder: string): Promise<{ path: string; size: number }> =>
-      ipcRenderer.invoke(IPC.BACKUP_AUTO, passphrase, folder)
+    auto: (passphrase: string): Promise<{ path: string; size: number }> =>
+      ipcRenderer.invoke(IPC.BACKUP_AUTO, passphrase)
   },
   app: {
     openDataDir: (): Promise<void> => ipcRenderer.invoke(IPC.APP_OPEN_DATA_DIR),

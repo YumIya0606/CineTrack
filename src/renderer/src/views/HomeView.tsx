@@ -189,7 +189,11 @@ export default function HomeView() {
                 </button>
                 {featured.status !== 'watching' && (
                   <button
-                    onClick={() => updateItem(featured.libraryId, { status: 'watching' })}
+                    onClick={() => {
+                      // A failed write used to vanish into an unhandled
+                      // rejection, so the button looked broken.
+                      void updateItem(featured.libraryId, { status: 'watching' }).catch(() => undefined)
+                    }}
                     className="rounded-xl border border-line bg-surface px-4 py-2 text-xs font-medium text-ink-soft transition hover:border-gold/40 hover:text-gold"
                   >
                     Start watching

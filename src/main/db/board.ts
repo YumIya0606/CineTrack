@@ -154,7 +154,9 @@ export function queryBoard(
   const countingKeys = defs.filter(d => d.countsTowardWatchTime).map(d => d.key)
 
   const { sql: where, params } = buildWhere(filters, defs.map(d => d.key))
-  const orderBy = SORTS[sort] ?? SORTS.updated
+  // Object.hasOwn, not `??`: 'constructor' / '__proto__' / 'toString' are
+  // object properties and would put a function into the ORDER BY clause.
+  const orderBy = Object.hasOwn(SORTS, sort) ? SORTS[sort]! : SORTS.updated
 
   // Summary is computed over the *filtered* set so the counts always agree
   // with what the table is showing. Its placeholders come first, so its

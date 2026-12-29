@@ -199,7 +199,7 @@ api.settings.get<string>('subtitles.language').then(l => {
     }
     setBusy(true)
     try {
-      const res = await api.backup.auto(backupPass, autoFolder)
+      const res = await api.backup.auto(backupPass)
       const s = await api.backup.status()
       setLastAuto(s.lastAuto)
       setAutoMsg(
@@ -778,7 +778,7 @@ api.settings.get<string>('subtitles.language').then(l => {
                               }
                               setBusy(true)
                               try {
-                                const res = await api.backup.auto(backupPass, autoFolder)
+                                const res = await api.backup.auto(backupPass)
                                 const s = await api.backup.status()
                                 setLastAuto(s.lastAuto)
                                 setAutoMsg(

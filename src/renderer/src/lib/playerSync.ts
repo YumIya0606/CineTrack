@@ -164,9 +164,13 @@ export function usePlayerSync(target: Window | null = window): PlayerSync {
     duration: null,
     playing: false
   })
-  // Kept in a ref so the interval below never closes over stale values.
+  // Kept in a ref so the interval below never closes over stale values. Written
+  // in an effect rather than during render: a discarded concurrent render must
+  // not leave the zero-streak logic comparing against a value never committed.
   const live = useRef(state)
-  live.current = state
+  useEffect(() => {
+    live.current = state
+  }, [state])
   /**
    * Consecutive zero reports. A provider that re-mounts its player briefly
    * reports 0, which would yank the overlay to the top for a frame; a user

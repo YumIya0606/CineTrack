@@ -648,7 +648,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.BACKUP_SET_FOLDER, async () => chooseBackupFolder())
   ipcMain.handle(IPC.BACKUP_STATUS, () => getBackupStatus())
   ipcMain.handle(IPC.BACKUP_SET_ON_EXIT, (_e, on: boolean) => setBackupOnExit(on))
-  ipcMain.handle(IPC.BACKUP_AUTO, async (_e, passphrase: string, folder: string) =>
-    runAutoBackup(passphrase, folder)
+  // The destination is whatever the user picked through the folder dialog, not
+  // a path the renderer sends: runAutoBackup writes a snapshot into that
+  // directory and prunes backup-named files from it.
+  ipcMain.handle(IPC.BACKUP_AUTO, async (_e, passphrase: string) =>
+    runAutoBackup(passphrase, getBackupStatus().folder ?? '')
   )
 }

@@ -74,25 +74,27 @@ export function createWindow(): BrowserWindow {
     if (isStreamFrame(details.referrer?.url)) {
       return { action: 'deny' }
     }
-    shell.openExternal(details.url)
+    // Only real web links leave the app: file:, ms-msdt:, smb: and friends are
+    // handed straight to the OS by openExternal, so the scheme is checked here.
+    if (/^https?:/i.test(details.url)) {
+      void shell.openExternal(details.url).catch(err =>
+        console.error('[app] openExternal failed:', err)
+      )
+    }
     return { action: 'deny' }
   })
 
   // The app shell never navigates away from its own document. Any attempt —
   // a stray link, an injected redirect — is cancelled and handed to the OS
   // browser instead of replacing the UI with a remote page.
+  // One handler for the shell document: it never navigates away. A stray link
+  // or an injected redirect is cancelled and, if it is a plain web address,
+  // handed to the OS browser instead of replacing the UI with a remote page.
   win.webContents.on('will-navigate', (event, url) => {
     if (url === win.webContents.getURL()) return
     event.preventDefault()
-    if (/^https?:/i.test(url)) shell.openExternal(url)
-  })
-
-  // Providers also weaponize top-level navigation: some play buttons call
-  // location.href = adUrl rather than window.open. Guard the main frame the
-  // same way, but only for navigations that leave a streaming embed.
-  win.webContents.on('will-navigate', (_e, url) => {
-    if (isStreamFrame(win.webContents.getURL()) || isStreamFrame(url)) {
-      _e.preventDefault()
+    if (/^https?:/i.test(url)) {
+      void shell.openExternal(url).catch(err => console.error('[app] openExternal failed:', err))
     }
   })
 

@@ -196,6 +196,15 @@ export const subdlProvider: SubtitleProvider = {
       ? `https://dl.subdl.com${candidate.id}`
       : candidate.id
 
+    // SubDL returns absolute download urls, and the api_key below is appended
+    // to whatever host this points at. Check it first, or a tampered candidate
+    // makes the main process fetch an arbitrary server and hand it the key.
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' || !/(^|\.)subdl\.com$/.test(parsed.hostname)) {
+      throw new Error('SubDL download refused: unexpected host')
+    }
+    url = parsed.toString()
+
     // SubDL hands back a url that already carries `?api_key=…` (e.g.
     // /subtitle/750701-2000993.zip?api_key=subdl_…). Blindly appending a
     // second `?api_key=` produced `…?api_key=…?api_key=…`, which SubDL answers
@@ -206,7 +215,7 @@ export const subdlProvider: SubtitleProvider = {
     const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`SubDL download ${res.status}`)
 
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readCapped(res, 'SubDL file')
 
     // Unpacked episode files come back as raw subtitle text; season packs are
     // ZIPs and need the right episode pulled out of them.
@@ -395,7 +404,10 @@ export const openSubtitlesProvider: SubtitleProvider = {
 
     const body = (await res.json()) as { data?: string }
     if (!body.data) throw new Error('OpenSubtitles returned no file payload')
-    return gunzipSync(Buffer.from(body.data, 'base64')).toString('utf8')
+    const raw = Buffer.from(body.data, 'base64')
+    if (raw.byteLength > MAX_BODY_BYTES) throw new Error('OpenSubtitles file too large')
+    // maxOutputLength stops a gzip bomb from inflating past the same cap.
+    return gunzipSync(raw, { maxOutputLength: MAX_BODY_BYTES }).toString('utf8')
   }
 }
 
@@ -645,12 +657,16 @@ export const subsourceProvider: SubtitleProvider = {
 
   async download(candidate: SubtitleCandidate): Promise<string> {
     const key = subsourceKey()
+    // The id goes straight into the URL path. Anything but digits (a value like
+    // `../movies/search?…`) would aim the request — and the X-API-Key header —
+    // at a different endpoint.
+    if (!/^\d+$/.test(candidate.id)) throw new Error('SubSource download refused: bad id')
     const res = await fetch(`https://api.subsource.net/api/v1/subtitles/${candidate.id}/download`, {
       headers: { 'X-API-Key': key },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     })
     if (!res.ok) throw new Error(`SubSource download ${res.status}`)
-    const buf = Buffer.from(await res.arrayBuffer())
+    const buf = await readCapped(res, 'SubSource file')
     if (looksLikeZip(buf)) {
       const entry = pickEpisodeEntry(unzip(buf), candidate.season, candidate.episode)
       return decodeText(entry.data)

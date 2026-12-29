@@ -181,7 +181,10 @@ async function main() {
   const savedPos = await js(`(async () => {
     const all = await window.api.settings.get('watch.progress.v1')
     const rows = Object.values(all || {})
-    return rows.length ? rows[0].elapsedSec : null
+    // The profile this copies can carry another title's row, so take the most
+    // recently written one rather than whatever Object.values() yields first.
+    if (!rows.length) return null
+    return rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].elapsedSec
   })()`)
   check('elapsed seconds persisted', typeof savedPos === 'number' && savedPos >= 12, `saved=${savedPos}`)
 

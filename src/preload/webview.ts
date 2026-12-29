@@ -112,14 +112,25 @@ function pushState(v: HTMLVideoElement, force = false): void {
   }
 }
 
+const VIDEO_EVENTS = ['play', 'pause', 'seeked', 'ended', 'durationchange']
+
 /** Attach the event listeners that make a seek or a pause report instantly. */
 function watch(v: HTMLVideoElement): void {
   if (watched === v) return
+  // Detach from the element we are leaving. Ads and rotating players swap the
+  // main <video>; a listener left on the old one kept reporting the ad's
+  // clock and yanked the subtitles to it.
+  if (watched) {
+    for (const ev of VIDEO_EVENTS) watched.removeEventListener(ev, onVideoEvent)
+  }
   watched = v
   lastSent = ''
-  for (const ev of ['play', 'pause', 'seeked', 'ended', 'durationchange']) {
-    v.addEventListener(ev, () => pushState(v, true))
-  }
+  for (const ev of VIDEO_EVENTS) v.addEventListener(ev, onVideoEvent)
+}
+
+function onVideoEvent(e: Event): void {
+  const v = e.currentTarget as HTMLVideoElement | null
+  if (v) pushState(v, true)
 }
 
 setInterval(() => {

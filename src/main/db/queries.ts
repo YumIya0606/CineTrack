@@ -189,6 +189,10 @@ export function getTrending(): CatalogItem[] {
  */
 export function ensureCatalogItem(item: CatalogItem): CatalogItem {
   const db = getDb()
+  // This is the end of an IPC call, so the payload comes from the renderer,
+  // not from our own types. A partial item used to abort a bulk add halfway
+  // through with "Cannot read properties of undefined (reading 'join')".
+  const genres = Array.isArray(item.genres) ? item.genres : []
 
   // Match by TMDB id first (stable across sessions), then by title+year.
   if (item.tmdbId) {
@@ -213,7 +217,7 @@ export function ensureCatalogItem(item: CatalogItem): CatalogItem {
             overview: item.overview ?? byTmdb.overview,
             voteAverage: item.voteAverage ?? byTmdb.voteAverage,
             voteCount: item.voteCount ?? byTmdb.voteCount,
-            genres: item.genres.length ? item.genres.join('|') : byTmdb.genres
+            genres: genres.length ? genres.join('|') : byTmdb.genres
           })
           .where(eq(catalog.id, byTmdb.id))
           .run()
@@ -250,7 +254,7 @@ export function ensureCatalogItem(item: CatalogItem): CatalogItem {
         voteAverage: item.voteAverage ?? existing.voteAverage,
         voteCount: item.voteCount ?? existing.voteCount,
         runtimeMinutes: item.runtimeMinutes ?? existing.runtimeMinutes,
-        genres: item.genres.length ? item.genres.join('|') : existing.genres
+        genres: genres.length ? genres.join('|') : existing.genres
       })
       .where(eq(catalog.id, existing.id))
       .run()
@@ -267,7 +271,7 @@ export function ensureCatalogItem(item: CatalogItem): CatalogItem {
       kind: item.kind,
       year: item.year ?? null,
       endYear: item.endYear ?? null,
-      genres: item.genres.join('|'),
+      genres: genres.join('|'),
       runtimeMinutes: item.runtimeMinutes ?? null,
       voteAverage: item.voteAverage ?? null,
       voteCount: item.voteCount ?? null,

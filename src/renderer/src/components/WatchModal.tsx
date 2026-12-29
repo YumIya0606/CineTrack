@@ -19,7 +19,8 @@ interface WatchModalProps {
   episode?: number | null
   onClose: () => void
   /** Called when the user marks an episode/movie as watched from the player. */
-  onMarkWatched?: (season: number | null, episode: number | null) => void
+  /** May be async: the modal waits for it and rolls back if it fails. */
+  onMarkWatched?: (season: number | null, episode: number | null) => void | Promise<void>
 }
 
 /**
@@ -138,6 +139,8 @@ export default function WatchModal({
   const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [autoMarked, setAutoMarked] = useState(false)
+  /** A failed mark-watched write, shown next to the retry button. */
+  const [markError, setMarkError] = useState<string | null>(null)
   const resumed = useRef(false)
   const watchedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -152,7 +155,13 @@ export default function WatchModal({
   const [resumeAtSrc, setResumeAtSrc] = useState<string | null>(null)
   // Saves stay off until the restore has been read.
   const [resumeReady, setResumeReady] = useState(false)
-  const cancelledRestore = useRef(false)
+  /**
+   * Invalidates an in-flight resume read. A token, not a boolean: the restore
+   * effect legitimately re-runs when it applies a new source or episode, so a
+   * one-way "cancelled" flag set by its cleanup would lock `resumeReady` off
+   * for the rest of the session and no position would ever be saved.
+   */
+  const restoreToken = useRef(0)
   // Set when the modal starts closing: the exit animation keeps this component
   // mounted, and a save firing then would put back the resume point that
   // handleClose has just cleared.
@@ -198,6 +207,7 @@ export default function WatchModal({
   useEffect(() => {
     if (tmdbId === null || resumed.current) return
     resumed.current = true
+    const token = ++restoreToken.current
     getResumePoint(tmdbId, kind)
       .then(pos => {
         if (!pos) return
@@ -231,8 +241,8 @@ export default function WatchModal({
       .finally(() => {
         // Only now may the save effects write: before the restore lands,
         // `positionRef` is still 0 and a save would overwrite the resume point
-        // we are about to read.
-        if (!cancelledRestore.current) setResumeReady(true)
+        // we are about to read. A newer read (or a close) bumps the token.
+        if (restoreToken.current === token) setResumeReady(true)
       })
   }, [tmdbId, kind, seasonCount, sourceId, season, episode])
 
@@ -316,10 +326,21 @@ export default function WatchModal({
     setMediaActive(false)
     lastMediaAt.current = 0
     sync.reset?.()
-    // A new episode is a new viewing: the one-shot that logged the previous
-    // episode must not keep this one from ever being marked watched.
+    // reloadKey is in the list too: "Reload the player" rebuilds the webview at
+    // 0:00, and without a reset the old provider clock and media flag stayed,
+    // leaving the captions minutes ahead of the reloaded stream.
+  }, [src, reloadKey, sync.reset])
+
+  // A new episode is a new viewing: the one-shot that logged the previous
+  // episode must not keep this one from ever being marked watched. Keyed on the
+  // episode, not on `src` — switching provider for the *same* episode changes
+  // src and used to log the same viewing twice.
+  const episodeKey =
+    tmdbId === null ? '' : kind === 'series' ? `${tmdbId}:${season}:${episode}` : `${tmdbId}`
+  useEffect(() => {
     setAutoMarked(false)
-  }, [src, sync.reset])
+    setMarkError(null)
+  }, [episodeKey])
 
   // An HLS playlist delivers a segment every few seconds. Ten seconds of
   // silence means paused, buffering or stopped — long enough not to trip on a
@@ -357,8 +378,17 @@ export default function WatchModal({
       // depending on it tore this interval down before it could ever fire.
       if (positionRef.current < fraction) return
       clearInterval(check)
+      // Wait for the write before claiming success: the header used to flip to
+      // "Logged as watched" even when the IPC call rejected, and the retry
+      // button had already gone, so the viewing was lost with no way back.
       setAutoMarked(true)
-      onMarkWatched(kind === 'series' ? season : null, kind === 'series' ? episode : null)
+      setMarkError(null)
+      void Promise.resolve(
+        onMarkWatched(kind === 'series' ? season : null, kind === 'series' ? episode : null)
+      ).catch((e: Error) => {
+        setAutoMarked(false)
+        setMarkError(e.message || 'Could not log this as watched')
+      })
     }, 1000)
     watchedTimer.current = check
     return () => clearInterval(check)
@@ -437,11 +467,19 @@ export default function WatchModal({
   const markWatched = () => {
     if (autoMarked) return
     setAutoMarked(true)
-    onMarkWatched?.(kind === 'series' ? season : null, kind === 'series' ? episode : null)
+    setMarkError(null)
+    void Promise.resolve(
+      onMarkWatched?.(kind === 'series' ? season : null, kind === 'series' ? episode : null)
+    ).catch((e: Error) => {
+      setAutoMarked(false)
+      setMarkError(e.message || 'Could not log this as watched')
+    })
   }
 
   const handleClose = () => {
     closing.current = true
+    // Fence off a resume read that is still in flight.
+    restoreToken.current += 1
     if (autoMarked && tmdbId) clearResumePoint(tmdbId, kind).catch(() => undefined)
     onClose()
   }
@@ -509,6 +547,11 @@ export default function WatchModal({
                 </svg>
                 Mark watched
               </button>
+            )}
+            {markError && (
+              <span className="max-w-[220px] truncate rounded-full border border-crimson/40 bg-crimson/10 px-3 py-1.5 text-[11px] text-crimson">
+                {markError}
+              </span>
             )}
             <button
               onClick={() => setReloadKey(k => k + 1)}
