@@ -441,6 +441,13 @@ export default function WatchModal({
   const onGuestLeaveFullscreen = useCallback(() => setPlayerFullscreen(false), [])
   const onGuestIpc = useCallback((event: Event) => {
     const e = event as unknown as { channel?: string; args?: unknown[] }
+    // The guest reports its own fullscreen state too: some providers put the
+    // <video> in fullscreen inside a nested frame, where the webview's own
+    // event never fires. Only ever turns it on — leaving is ours to decide.
+    if (e.channel === 'guest-fullscreen') {
+      if (e.args?.[0]) setPlayerFullscreen(true)
+      return
+    }
     if (e.channel !== 'player-sync') return
     syncPushRef.current?.(e.args?.[0])
   }, [])
@@ -670,6 +677,20 @@ export default function WatchModal({
                 {markError}
               </span>
             )}
+            <button
+              onClick={() => setPlayerFullscreen(true)}
+              title="Fullscreen"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-ink-soft transition hover:border-gold hover:text-gold"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
             <button
               onClick={() => setReloadKey(k => k + 1)}
               title="Reload the player"

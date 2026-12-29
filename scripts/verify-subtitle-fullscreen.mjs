@@ -275,6 +275,30 @@ async function main() {
     JSON.stringify(afterExit)
   )
 
+  // The provider's own fullscreen button is not enough: several of them never
+  // use the Fullscreen API (their player grows inside the webview box), so the
+  // modal carries its own fullscreen control.
+  await js(`(() => {
+    const b = [...document.querySelectorAll('button')].find(x => x.title === 'Fullscreen')
+    if (b) b.click()
+  })()`)
+  await sleep(1200)
+  const viaButton = await js(`(() => {
+    const wv = document.querySelector('webview')
+    const r = wv ? wv.getBoundingClientRect() : null
+    return {
+      fills: !!r && r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2,
+      exit: !!document.querySelector('button[title="Exit fullscreen"]')
+    }
+  })()`)
+  check(
+    'our own Fullscreen button works without the provider',
+    viaButton.fills && viaButton.exit,
+    JSON.stringify(viaButton)
+  )
+  await js(`document.querySelector('button[title="Exit fullscreen"]').click()`)
+  await sleep(900)
+
   // ---- height-from-bottom slider ----------------------------------------
   // Several cue nodes can be in the DOM at once (the previous one is still
   // animating out and keeps its old style), so take the furthest one down.
@@ -288,7 +312,11 @@ async function main() {
       return Math.max(...vals)
     })()`)
 
-  const before = await bottomOf()
+  let before = null
+  for (let i = 0; i < 20 && before === null; i++) {
+    await sleep(1000)
+    before = await bottomOf()
+  }
   await js(`(() => {
     const b = [...document.querySelectorAll('button')].find(x =>
       /Load subtitles|Choose different subtitles/i.test(x.getAttribute('title') || '')

@@ -34,6 +34,23 @@ window.addEventListener('message', event => {
 })
 
 /**
+ * Fullscreen, reported from inside the guest as well.
+ *
+ * The host gets Electron's own `enter-html-full-screen` event, but only when
+ * the guest document itself is the thing going fullscreen. Providers that call
+ * the element-level API on their <video>, or go fullscreen inside a nested
+ * frame, sometimes leave that event unfired — this listener sees the document
+ * event regardless and forwards it on the same channel the host already reads.
+ */
+document.addEventListener('fullscreenchange', () => {
+  try {
+    ipcRenderer.sendToHost('guest-fullscreen', !!document.fullscreenElement)
+  } catch {
+    /* nothing to report */
+  }
+})
+
+/**
  * Largest <video> found in the document or a same-origin child frame.
  *
  * Ads are usually hidden or tiny (1x1 previews, silent pre-roll). Picking the
