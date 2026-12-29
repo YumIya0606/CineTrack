@@ -273,6 +273,14 @@ const api = {
       episode?: number | null
     ): Promise<SubtitleTrack> =>
       ipcRenderer.invoke(IPC.SUBTITLES_LOAD, candidate, tmdbId, kind, season, episode),
+    remove: (
+      tmdbId: number,
+      kind: MediaKind,
+      languageCode: string,
+      season?: number | null,
+      episode?: number | null
+    ): Promise<{ removed: boolean; key: string }> =>
+      ipcRenderer.invoke(IPC.SUBTITLES_DELETE, tmdbId, kind, languageCode, season, episode),
     cached: (
       tmdbId: number,
       kind: MediaKind,
@@ -353,6 +361,8 @@ const api = {
     toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_TOGGLE_MAXIMIZE),
     close: (): Promise<void> => ipcRenderer.invoke(IPC.WINDOW_CLOSE),
     isMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+    setFullscreen: (on: boolean): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.WINDOW_SET_FULLSCREEN, on),
     onMaximizedChange: (cb: (maximized: boolean) => void): (() => void) => {
       const listener = (_e: unknown, maximized: boolean) => cb(maximized)
       ipcRenderer.on(IPC.WINDOW_MAXIMIZED_CHANGED, listener)

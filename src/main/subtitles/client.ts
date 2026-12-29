@@ -111,6 +111,21 @@ export function writeCachedTrack(track: SubtitleTrack): void {
   }
 }
 
+/**
+ * Drops one cached track. Imported files live in the same cache, so this is
+ * also how an imported subtitle is removed.
+ */
+export function deleteCachedTrack(key: string): boolean {
+  const p = cachePath(key)
+  if (!existsSync(p)) return false
+  try {
+    unlinkSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Clears the cache. Exposed in Settings so users can reclaim disk. */
 export function clearSubtitleCache(): { files: number } {
   const dir = cacheDir()

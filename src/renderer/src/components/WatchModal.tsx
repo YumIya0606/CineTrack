@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { cn } from '../lib/utils'
 import { api } from '../lib/api'
@@ -139,12 +138,15 @@ export default function WatchModal({
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   /**
-   * The guest player's own fullscreen. Electron stretches the <webview> over
-   * the whole window when its document goes fullscreen, which buried the
-   * subtitle overlay (and its controls) behind it — the captions vanished the
-   * moment you maximised the stream.
+   * Our own fullscreen, driven by the provider's fullscreen button.
+   *
+   * The guest document going fullscreen does *not* grow the <webview> element
+   * (measured in Electron 35: its box stays the same), so each provider ended
+   * up with a half-size "fullscreen" and, on some, a strip of our own chrome
+   * still showing. Instead of trusting that, the modal takes over: it fills the
+   * window, hides its own chrome, and asks main for a real fullscreen window.
    */
-  const [guestFullscreen, setGuestFullscreen] = useState(false)
+  const [playerFullscreen, setPlayerFullscreen] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [autoMarked, setAutoMarked] = useState(false)
   /** A failed mark-watched write, shown next to the retry button. */
@@ -435,8 +437,8 @@ export default function WatchModal({
   // and rebuild the webview listeners continuously.
   const syncPushRef = useRef(sync.push)
   syncPushRef.current = sync.push
-  const onGuestFullscreen = useCallback(() => setGuestFullscreen(true), [])
-  const onGuestLeaveFullscreen = useCallback(() => setGuestFullscreen(false), [])
+  const onGuestFullscreen = useCallback(() => setPlayerFullscreen(true), [])
+  const onGuestLeaveFullscreen = useCallback(() => setPlayerFullscreen(false), [])
   const onGuestIpc = useCallback((event: Event) => {
     const e = event as unknown as { channel?: string; args?: unknown[] }
     if (e.channel !== 'player-sync') return
@@ -487,16 +489,41 @@ export default function WatchModal({
     }
   }, [src, reloadKey, clearLoading, onGuestFullscreen, onGuestLeaveFullscreen])
 
-  // Escape leaves the guest's fullscreen too, or the modal would close behind a
-  // still-fullscreen player. Main clears it for us when the window is resized.
+  /** Leaves our fullscreen and tells the guest to drop its own too. */
+  const exitFullscreen = useCallback(() => {
+    setPlayerFullscreen(false)
+    void api.win.setFullscreen(false)
+    const wv = webviewRef.current
+    if (wv) {
+      // The guest document is still fullscreen inside the webview; without this
+      // its controls stay in the fullscreen state after we shrink back.
+      try {
+        void (wv as unknown as { executeJavaScript(c: string): Promise<unknown> })
+          .executeJavaScript('void document.exitFullscreen()')
+          .catch(() => undefined)
+      } catch {
+        /* the guest is gone */
+      }
+    }
+  }, [])
+
+  // Window fullscreen follows the player, and Escape leaves fullscreen instead
+  // of closing the modal behind a still-fullscreen video.
   useEffect(() => {
-    if (!guestFullscreen) return
+    void api.win.setFullscreen(playerFullscreen).catch(() => undefined)
+    if (!playerFullscreen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setGuestFullscreen(false)
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      e.preventDefault()
+      exitFullscreen()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [guestFullscreen])
+  }, [playerFullscreen, exitFullscreen])
+
+  // A modal closed while fullscreen must not leave the window fullscreen.
+  useEffect(() => () => void api.win.setFullscreen(false).catch(() => undefined), [])
 
   // Manual "Mark watched" must claim the same one-shot the auto-timer uses,
   // otherwise a click inside the 90s window is followed by the timer firing
@@ -565,7 +592,11 @@ export default function WatchModal({
   return (
     <motion.div
       data-overlay
-      className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+      className={cn(
+        'fixed inset-0 flex items-center justify-center',
+        // Above the custom title bar (z-80) so the video really covers it.
+        playerFullscreen ? 'z-[130] p-0' : 'z-[60] p-6'
+      )}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -574,14 +605,24 @@ export default function WatchModal({
     >
       <div className="absolute inset-0 bg-black/85 backdrop-blur-md" />
       <motion.div
-        className="relative w-[min(1100px,95vw)] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl"
+        className={cn(
+          'relative overflow-hidden bg-black',
+          playerFullscreen
+            ? 'flex h-full w-full flex-col rounded-none'
+            : 'w-[min(1100px,95vw)] rounded-2xl border border-white/10 shadow-2xl'
+        )}
         initial={{ scale: 0.95, y: 12, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.96, y: 8, opacity: 0 }}
         transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+        <div
+          className={cn(
+            'flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5',
+            playerFullscreen ? 'hidden' : 'flex'
+          )}
+        >
           <span className="truncate text-sm font-medium text-ink">
             <span className="text-ink-dim">Watch · </span>
             {title}
@@ -661,7 +702,12 @@ export default function WatchModal({
         </div>
 
         {/* Source + episode controls */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-[#0d0e12] px-5 py-2.5">
+        <div
+          className={cn(
+            'flex-wrap items-center gap-2 border-b border-white/10 bg-[#0d0e12] px-5 py-2.5',
+            playerFullscreen ? 'hidden' : 'flex'
+          )}
+        >
           <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-dim">
             Source
           </span>
@@ -711,7 +757,12 @@ export default function WatchModal({
           )}
         </div>
 
-        <div className="relative aspect-video w-full bg-black">
+        <div
+          className={cn(
+            'relative w-full bg-black',
+            playerFullscreen ? 'min-h-0 flex-1' : 'aspect-video'
+          )}
+        >
           <webview
             ref={webviewRef}
             key={`${sourceId}-${season}-${episode}-${reloadKey}`}
@@ -766,21 +817,34 @@ export default function WatchModal({
               exposes no <video> we can read (verified against the live
               providers), so the overlay drives off our own clock and the user
               calibrates it with Sync. */}
-          {tmdbId !== null &&
-            (guestFullscreen
-              ? // Electron paints the fullscreened guest above everything inside
-                // the modal, so in fullscreen the captions (and their controls)
-                // move to their own layer on top of the document.
-                createPortal(
-                  <div className="pointer-events-none fixed inset-0 z-[2147483647]">
-                    {subtitleOverlay}
-                  </div>,
-                  document.body
-                )
-              : subtitleOverlay)}
+          {tmdbId !== null && subtitleOverlay}
+
+          {/* Exit from our fullscreen without the provider's own button. */}
+          {playerFullscreen && (
+            <button
+              onClick={exitFullscreen}
+              title="Exit fullscreen"
+              className="absolute left-3 top-3 z-40 flex items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 text-[11px] font-medium text-white/90 backdrop-blur transition hover:border-gold hover:text-gold"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+              Exit fullscreen
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 px-5 py-2.5 text-[10.5px] text-ink-dim">
+        <div
+          className={cn(
+            'flex-wrap items-center gap-2 px-5 py-2.5 text-[10.5px] text-ink-dim',
+            playerFullscreen ? 'hidden' : 'flex'
+          )}
+        >
           <span className="flex items-center gap-1.5 rounded-full border border-emerald/30 bg-emerald/5 px-2 py-0.5 text-emerald">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
             Ad blocker on

@@ -206,6 +206,21 @@
     animation: shimmer 1.5s ease-in-out infinite;
   }
 
+  @keyframes cue-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .cue-in {
+    animation: cue-in 120ms ease-out both;
+  }
+
   @keyframes shimmer {
     to {
       background-position: -220% 0;

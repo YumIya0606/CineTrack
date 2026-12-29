@@ -58,6 +58,7 @@ export const IPC = {
   SUBTITLES_LOAD: 'subtitles:load',
   SUBTITLES_CACHED: 'subtitles:cached',
   SUBTITLES_STATS: 'subtitles:stats',
+  SUBTITLES_DELETE: 'subtitles:delete',
   SUBTITLES_CLEAR: 'subtitles:clear',
   SUBTITLES_PROVIDERS: 'subtitles:providers',
   PLAYER_MEDIA_ACTIVITY: 'player:media-activity',
@@ -88,6 +89,7 @@ export const IPC = {
   WINDOW_TOGGLE_MAXIMIZE: 'window:toggleMaximize',
   WINDOW_CLOSE: 'window:close',
   WINDOW_IS_MAXIMIZED: 'window:isMaximized',
+  WINDOW_SET_FULLSCREEN: 'window:setFullscreen',
   WINDOW_MAXIMIZED_CHANGED: 'window:maximizedChanged',
   ADBLOCK_SET: 'adblock:set',
   ADBLOCK_STATUS: 'adblock:status'

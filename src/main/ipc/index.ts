@@ -61,6 +61,7 @@ import {
   searchSubtitles,
   loadSubtitle,
   readCachedTrack,
+  deleteCachedTrack,
   subtitleCacheKey,
   cacheStats,
   clearSubtitleCache,
@@ -364,6 +365,14 @@ export function registerIpcHandlers(): void {
     senderWindow(event)?.close()
   })
   ipcMain.handle(IPC.WINDOW_IS_MAXIMIZED, event => senderWindow(event)?.isMaximized() ?? false)
+  // The player asks for a real fullscreen when the provider's own fullscreen
+  // button is used, so the video covers the taskbar and our title bar too.
+  ipcMain.handle(IPC.WINDOW_SET_FULLSCREEN, (event, on: boolean) => {
+    const win = senderWindow(event)
+    if (!win) return false
+    win.setFullScreen(Boolean(on))
+    return win.isFullScreen()
+  })
 
   /* ---------- Ad blocker ---------- */
   ipcMain.handle(IPC.ADBLOCK_SET, async (_e, on: boolean) => {
@@ -491,6 +500,13 @@ export function registerIpcHandlers(): void {
     IPC.SUBTITLES_CACHED,
     (_e, tmdbId: number, kind: MediaKind, languageCode: string, season?, episode?) =>
       readCachedTrack(subtitleCacheKey(tmdbId, kind, languageCode, season, episode))
+  )
+  ipcMain.handle(
+    IPC.SUBTITLES_DELETE,
+    (_e, tmdbId: number, kind: MediaKind, languageCode: string, season?, episode?) => {
+      const key = subtitleCacheKey(tmdbId, kind, languageCode, season, episode)
+      return { removed: deleteCachedTrack(key), key }
+    }
   )
   ipcMain.handle(IPC.SUBTITLES_STATS, () => cacheStats())
   ipcMain.handle(IPC.SUBTITLES_CLEAR, () => clearSubtitleCache())

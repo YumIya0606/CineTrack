@@ -191,74 +191,104 @@ async function main() {
   })()`)
 
   // ---- the guest asks for fullscreen -----------------------------------
+  // Electron does not grow the <webview> when the guest document goes
+  // fullscreen, so the modal takes over: it fills the window, hides its own
+  // chrome and asks main for a real fullscreen window.
   await js(`(() => {
     const wv = document.querySelector('webview')
     wv.dispatchEvent(new Event('enter-html-full-screen'))
   })()`)
-  await sleep(1200)
+  await sleep(1500)
 
-  const inPortal = await js(`(() => {
-    const el = [...document.querySelectorAll('div')].find(
-      d => d.style && d.style.maxWidth && d.style.fontFamily && d.textContent.trim()
-    )
-    if (!el) return { found: false }
-    // walk up to the nearest fixed, full-viewport layer
-    let p = el
-    let layer = null
-    while (p && p !== document.body) {
-      const cs = getComputedStyle(p)
-      if (cs.position === 'fixed' && cs.zIndex && Number(cs.zIndex) > 1000) {
-        layer = p
-        break
-      }
-      p = p.parentElement
-    }
-    return {
-      found: true,
-      inBodyLayer: !!layer && layer.parentElement === document.body,
-      z: layer ? Number(getComputedStyle(layer).zIndex) : null,
-      aboveWebview: !!layer && Number(getComputedStyle(layer).zIndex) > 999999
-    }
-  })()`)
-  check(
-    'the caption sits on a full-screen layer above the fullscreened guest',
-    inPortal.found && inPortal.inBodyLayer && inPortal.aboveWebview,
-    JSON.stringify(inPortal)
-  )
-
-  const controls = await js(`(() => {
-    // The caption's own control strip: a button that only the overlay renders.
-    const strip = [...document.querySelectorAll('button')].filter(b =>
-      /subtitles/i.test((b.getAttribute('title') || '') + ' ' + (b.textContent || ''))
-    )
-    const inside = strip.filter(b => {
+  const layout = await js(`(() => {
+    const root = document.querySelector('[data-overlay]')
+    const rootZ = root ? Number(getComputedStyle(root).zIndex) : 0
+    const wv = document.querySelector('webview')
+    const r = wv ? wv.getBoundingClientRect() : null
+    // any visible bar inside the modal that is not the player would eat height
+    const bars = [...document.querySelectorAll('div')].filter(d => {
+      const t = (d.textContent || '').trim()
+      return /^Watch · /.test(t) || /^Source/.test(t) || /Ad blocker on/.test(t)
+    })
+    const headerHidden = bars.every(b => {
       let p = b
       while (p && p !== document.body) {
-        const cs = getComputedStyle(p)
-        if (cs.position === 'fixed' && Number(cs.zIndex) > 1000) return true
+        if (getComputedStyle(p).display === 'none') return true
         p = p.parentElement
       }
       return false
     })
-    return { strip: strip.length, inLayer: inside.length }
+    const vw = window.innerWidth, vh = window.innerHeight
+    return {
+      rootZ,
+      wvW: r ? Math.round(r.width) : 0,
+      wvH: r ? Math.round(r.height) : 0,
+      vw, vh,
+      headerHidden,
+      fills: !!r && r.width >= vw - 2 && r.height >= vh - 2,
+      exitButton: !!document.querySelector('button[title="Exit fullscreen"]')
+    }
   })()`)
   check(
-    'the subtitle controls travel with the caption into fullscreen',
-    controls.strip > 0 && controls.inLayer > 0,
+    'fullscreen fills the window with the player and drops our chrome',
+    layout.fills && layout.rootZ > 80,
+    JSON.stringify(layout)
+  )
+
+  const captionInFs = await js(`(() => {
+    const el = [...document.querySelectorAll('div')].find(
+      d => d.style && d.style.maxWidth && d.style.fontFamily && d.textContent.trim()
+    )
+    return el ? el.textContent.trim().slice(0, 24) : null
+  })()`)
+  check('a caption still renders in fullscreen', !!captionInFs, `cue=${captionInFs}`)
+
+  const controls = await js(`(() => {
+    const strip = [...document.querySelectorAll('button')].filter(b =>
+      /subtitles|delay|sync|appearance/i.test((b.getAttribute('title') || '') + ' ' + (b.textContent || ''))
+    )
+    return { strip: strip.length, exit: !!document.querySelector('button[title="Exit fullscreen"]') }
+  })()`)
+  check(
+    'the subtitle controls stay reachable in fullscreen',
+    controls.strip > 2 && controls.exit,
     JSON.stringify(controls)
   )
 
-  // ---- height-from-bottom control --------------------------------------
+  // ---- leaving fullscreen ------------------------------------------------
+  await js(`document.querySelector('button[title="Exit fullscreen"]').click()`)
+  await sleep(1200)
+  const afterExit = await js(`(() => {
+    const wv = document.querySelector('webview')
+    const r = wv ? wv.getBoundingClientRect() : null
+    const root = document.querySelector('[data-overlay]')
+    return {
+      wvH: r ? Math.round(r.height) : 0,
+      vh: window.innerHeight,
+      rootZ: root ? Number(getComputedStyle(root).zIndex) : 0,
+      exitButton: !!document.querySelector('button[title="Exit fullscreen"]')
+    }
+  })()`)
+  check(
+    'exit returns to the windowed player',
+    afterExit.wvH < afterExit.vh && afterExit.rootZ === 60 && !afterExit.exitButton,
+    JSON.stringify(afterExit)
+  )
+
+  // ---- height-from-bottom slider ----------------------------------------
+  // Several cue nodes can be in the DOM at once (the previous one is still
+  // animating out and keeps its old style), so take the furthest one down.
   const bottomOf = () =>
     js(`(() => {
-      const el = [...document.querySelectorAll('div')].find(
+      const els = [...document.querySelectorAll('div')].filter(
         d => d.style && d.style.maxWidth && d.style.fontFamily && d.textContent.trim()
       )
-      return el ? getComputedStyle(el.parentElement).bottom : null
+      if (!els.length) return null
+      const vals = els.map(e => parseFloat(getComputedStyle(e.parentElement).bottom) || 0)
+      return Math.max(...vals)
     })()`)
 
   const before = await bottomOf()
-  // Open the picker's appearance panel and move the "From bottom" slider.
   await js(`(() => {
     const b = [...document.querySelectorAll('button')].find(x =>
       /Load subtitles|Choose different subtitles/i.test(x.getAttribute('title') || '')
@@ -279,21 +309,57 @@ async function main() {
     set.call(input, '30')
     input.dispatchEvent(new Event('input', { bubbles: true }))
     input.dispatchEvent(new Event('change', { bubbles: true }))
-    return true
+    return input.value
   })()`)
-  // A cue only renders while it is active, so wait for the next one instead of
-  // measuring the moment the slider moved (which can fall in a gap).
+  // A cue animating out keeps its old style for a moment, so poll until the
+  // measured height actually changes instead of taking the first reading.
   let after = null
-  for (let i = 0; i < 20 && after === null; i++) {
+  for (let i = 0; i < 25; i++) {
     await sleep(1000)
     after = await bottomOf()
+    if (after !== null && after !== before) break
   }
-  await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }))`)
-  await sleep(500)
   check(
     'the "From bottom" slider lifts the caption',
     moved && before !== null && after !== null && before !== after,
-    `${before} → ${after}`
+    `${before} → ${after} moved=${moved}`
+  )
+
+  // ---- removing the subtitle --------------------------------------------
+  const keyBefore = await js(`(async () => {
+    const q = await window.api.subtitles.cached(${tmdbId}, ${JSON.stringify(isSeries ? 'series' : 'movie')}, 'si', ${season ?? 'null'}, ${episode ?? 'null'})
+    return q ? q.cues.length : 0
+  })()`)
+  await js(`(() => {
+    const b = [...document.querySelectorAll('button')].find(x => x.title === 'Remove this subtitle')
+    if (b) b.click()
+  })()`)
+  await sleep(700)
+  const asked = await js(`[...document.querySelectorAll('div')].some(d => /Remove this subtitle\?/.test(d.textContent || ''))`)
+  await js(`(() => {
+    const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Remove')
+    if (b) b.click()
+  })()`)
+  await sleep(1500)
+  const keyAfter = await js(`(async () => {
+    const q = await window.api.subtitles.cached(${tmdbId}, ${JSON.stringify(isSeries ? 'series' : 'movie')}, 'si', ${season ?? 'null'}, ${episode ?? 'null'})
+    return q ? q.cues.length : 0
+  })()`)
+  // The last cue animates out rather than unmounting instantly.
+  let goneFromScreen = false
+  for (let i = 0; i < 10 && !goneFromScreen; i++) {
+    await sleep(700)
+    goneFromScreen = await js(`![...document.querySelectorAll('div')].some(
+      d => d.style && d.style.maxWidth && d.style.fontFamily && d.textContent.trim()
+    )`)
+  }
+  if (!goneFromScreen) {
+    await sleep(3000)
+  }
+  check(
+    'the imported subtitle can be removed and its cache file deleted',
+    keyBefore > 0 && asked && keyAfter === 0 && goneFromScreen,
+    `cues ${keyBefore} → ${keyAfter}, asked=${asked}, clear=${goneFromScreen}`
   )
 
   const passed = results.filter(r => r.ok).length

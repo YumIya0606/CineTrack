@@ -8,6 +8,7 @@ import type {
   SubtitleTrack
 } from '../lib/api'
 import { cn } from '../lib/utils'
+import ConfirmDialog from './ConfirmDialog'
 import { SUB_LANGUAGES } from '../lib/languages'
 import {
   APPEARANCE_SETTING_KEY,
@@ -106,6 +107,33 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
   const [appearance, setAppearance] = useState<SubtitleAppearance>(DEFAULT_APPEARANCE)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  /** Removing a subtitle deletes its cached file (which is where an imported
+   *  file lives), so it asks first through the app's own confirm dialog. */
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [removing, setRemoving] = useState(false)
+
+  const removeTrack = useCallback(async () => {
+    if (!track || removing) return
+    setRemoving(true)
+    try {
+      const res = await api.subtitles.remove(
+        tmdbId,
+        kind,
+        track.languageCode || language,
+        season ?? null,
+        episode ?? null
+      )
+      // Bump the token so the cached-lookup effect that runs next can't put the
+      // deleted track back on screen.
+      trackToken.current++
+      setTrack(null)
+      setNote(res.removed ? 'Subtitle removed' : 'Nothing was cached for this episode')
+    } catch (e) {
+      setNote((e as Error)?.message || 'Could not remove that subtitle')
+    } finally {
+      setRemoving(false)
+    }
+  }, [track, removing, tmdbId, kind, language, season, episode])
   const [editingClock, setEditingClock] = useState(false)
   const [clockDraft, setClockDraft] = useState('')
 
@@ -380,22 +408,19 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
 
   return (
     <>
-      {/* ---------- Subtitle text ---------- */}
-      <AnimatePresence>
-        {visible && activeCue && (
-          <motion.div
-            key={activeCue.start}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
-            className={cueContainerClass()}
-            style={cueContainerStyle(appearance)}
-          >
-            <div style={cueBoxStyle(appearance)}>{activeCue.text}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* ---------- Subtitle text ----------
+          A plain element, not AnimatePresence: with a cue key changing every
+          few seconds framer-motion's exit animation left old caption nodes
+          mounted at opacity 1, so a stale line (at its old height) could stay
+          on screen after the cue ended or the subtitle was removed. The fade
+          is a CSS animation keyed on the cue, so a new cue re-triggers it. */}
+      {visible && activeCue && (
+        <div className={cueContainerClass()} style={cueContainerStyle(appearance)}>
+          <div key={activeCue.start} className="cue-in" style={cueBoxStyle(appearance)}>
+            {activeCue.text}
+          </div>
+        </div>
+      )}
 
       {/* ---------- Controls strip ----------
           The row is pointer-events-none with only the pills clickable: it sits
@@ -531,6 +556,25 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                 </button>
               </div>
             </>
+          )}
+
+          {track && (
+            <button
+              onClick={() => setConfirmRemove(true)}
+              disabled={removing}
+              title="Remove this subtitle"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/85 backdrop-blur transition hover:border-crimson/60 hover:text-crimson-soft disabled:opacity-50"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
           )}
 
           <button
@@ -830,6 +874,18 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmDialog
+        open={confirmRemove}
+        title="Remove this subtitle?"
+        body="The subtitle is taken off the player and its cached file is deleted. If it was imported from disk you can import the file again at any time."
+        confirmLabel="Remove"
+        onClose={() => setConfirmRemove(false)}
+        onConfirm={() => {
+          setConfirmRemove(false)
+          void removeTrack()
+        }}
+      />
 
       {/* ---------- Import / mismatch note ---------- */}
       <AnimatePresence>

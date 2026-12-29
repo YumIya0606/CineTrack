@@ -224,6 +224,13 @@ export interface CineTrackApi {
       season?: number | null,
       episode?: number | null
     ) => Promise<SubtitleTrack>
+    remove: (
+      tmdbId: number,
+      kind: MediaKind,
+      languageCode: string,
+      season?: number | null,
+      episode?: number | null
+    ) => Promise<{ removed: boolean; key: string }>
     cached: (
       tmdbId: number,
       kind: MediaKind,
@@ -284,6 +291,7 @@ export interface CineTrackApi {
     toggleMaximize: () => Promise<boolean>
     close: () => Promise<void>
     isMaximized: () => Promise<boolean>
+    setFullscreen: (on: boolean) => Promise<boolean>
     onMaximizedChange: (cb: (maximized: boolean) => void) => () => void
   },
   adblock: {
