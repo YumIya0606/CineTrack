@@ -67,7 +67,28 @@ const tooltipStyle = {
 export default function StatsView() {
   const stats = useData(s => s.stats)
   const library = useData(s => s.library)
+  const statsError = useData(s => s.statsError)
+  const loadStats = useData(s => s.loadStats)
   const [shareOpen, setShareOpen] = useState(false)
+
+  // A failed stats query is not "still loading": without this the tab spun
+  // forever and there was no way to retry.
+  if (statsError && !stats) {
+    return (
+      <div className="flex min-h-full items-center justify-center px-8 py-7">
+        <div className="flex flex-col items-center gap-4 rounded-3xl border border-crimson/30 bg-crimson/[0.06] px-10 py-12 text-center">
+          <div className="text-sm font-semibold text-ink">Couldn't load your insights</div>
+          <p className="max-w-sm text-xs leading-relaxed text-ink-dim">{statsError}</p>
+          <button
+            onClick={() => void loadStats()}
+            className="rounded-xl border border-gold/50 bg-gold/15 px-4 py-2 text-xs font-semibold text-gold transition hover:bg-gold/25"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   // Still loading (or the query failed) is not the same as having nothing to
   // show: a populated library used to flash "No statistics yet" on every visit.
@@ -89,7 +110,12 @@ export default function StatsView() {
         <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed border-line bg-surface/40 px-12 py-16 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-surface-2">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" className="text-ink-dim">
-              <path d="M4 20V11M10 20V4M16 20v-7M22 20H2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              <path
+                d="M4 20V11M10 20V4M16 20v-7M22 20H2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
             </svg>
           </div>
           <div>
@@ -216,7 +242,10 @@ export default function StatsView() {
 
         <ChartCard title="Rating distribution">
           <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={stats.ratingDistribution} margin={{ top: 8, right: 8, left: -18, bottom: 8 }}>
+            <BarChart
+              data={stats.ratingDistribution}
+              margin={{ top: 8, right: 8, left: -18, bottom: 8 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={PALETTE.line} vertical={false} />
               <XAxis
                 dataKey="rating"
@@ -244,7 +273,10 @@ export default function StatsView() {
 
         <ChartCard title="Activity by month" className="xl:col-span-2">
           <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={stats.monthlyActivity} margin={{ top: 8, right: 8, left: -18, bottom: 8 }}>
+            <BarChart
+              data={stats.monthlyActivity}
+              margin={{ top: 8, right: 8, left: -18, bottom: 8 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={PALETTE.line} vertical={false} />
               <XAxis
                 dataKey="month"
@@ -253,20 +285,20 @@ export default function StatsView() {
                 tickLine={false}
                 axisLine={{ stroke: PALETTE.line }}
               />
-<YAxis
-              stroke={PALETTE.inkDim}
-              fontSize={10.5}
-              tickLine={false}
-              axisLine={false}
-              // Counts are whole titles; without this recharts invents
-              // fractional ticks (0.5 / 0.75) when the range is small.
-              allowDecimals={false}
-            />
-            <Tooltip
-              cursor={{ fill: PALETTE.cursor }}
-              contentStyle={tooltipStyle}
-              formatter={v => [Number(v), 'Titles finished'] as [number, string]}
-            />
+              <YAxis
+                stroke={PALETTE.inkDim}
+                fontSize={10.5}
+                tickLine={false}
+                axisLine={false}
+                // Counts are whole titles; without this recharts invents
+                // fractional ticks (0.5 / 0.75) when the range is small.
+                allowDecimals={false}
+              />
+              <Tooltip
+                cursor={{ fill: PALETTE.cursor }}
+                contentStyle={tooltipStyle}
+                formatter={v => [Number(v), 'Titles finished'] as [number, string]}
+              />
               {/* gold-soft, not a free-floating purple. Recharts takes a raw colour, so
                   every chart here has to mirror a token from globals.css by
                   hand; this one had drifted off-palette entirely. */}
@@ -323,7 +355,8 @@ export default function StatsView() {
 
       {/* Footer note about data locality */}
       <p className="mt-8 text-[11px] text-ink-dim">
-        All statistics are computed locally from your on-device library · {library.length} tracked titles
+        All statistics are computed locally from your on-device library · {library.length} tracked
+        titles
       </p>
     </div>
   )
@@ -346,16 +379,32 @@ function ChartCard({
   )
 }
 
-function StatCards({ stats }: { stats: NonNullable<ReturnType<typeof useData.getState>['stats']> }) {
+function StatCards({
+  stats
+}: {
+  stats: NonNullable<ReturnType<typeof useData.getState>['stats']>
+}) {
   const cards = [
-    { label: 'Total titles', value: String(stats.totalTitles), sub: pluralize(stats.totalTitles, 'title') },
+    {
+      label: 'Total titles',
+      value: String(stats.totalTitles),
+      sub: pluralize(stats.totalTitles, 'title')
+    },
     {
       label: 'Watch time',
       value: formatTotalRuntime(stats.totalRuntimeMinutes),
       sub: 'of finished content'
     },
-    { label: 'Average rating', value: stats.averageRating ? stats.averageRating.toFixed(1) : '—', sub: 'across rated titles' },
-    { label: 'Completed', value: String(stats.completed), sub: `${stats.watching} watching · ${stats.planned} planned` }
+    {
+      label: 'Average rating',
+      value: stats.averageRating ? stats.averageRating.toFixed(1) : '—',
+      sub: 'across rated titles'
+    },
+    {
+      label: 'Completed',
+      value: String(stats.completed),
+      sub: `${stats.watching} watching · ${stats.planned} planned`
+    }
   ]
   return (
     <>

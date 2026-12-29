@@ -49,6 +49,8 @@ interface DataState {
   libraryIndex: Map<string, LibraryItem>
   trending: CatalogItem[]
   stats: Stats | null
+  statsError: string | null
+  statsLoaded: boolean
 
   loadLibrary: () => Promise<void>
   loadTrending: () => Promise<void>
@@ -181,6 +183,8 @@ export const useData = create<DataState>((set, get) => ({
   libraryIndex: new Map(),
   trending: [],
   stats: null,
+  statsError: null,
+  statsLoaded: false,
 
   loadLibrary: async () => {
     // Sequence the reloads: two mutations in quick succession fire two list
@@ -198,8 +202,20 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   loadStats: async () => {
-    const stats = await api.stats.get()
-    set({ stats })
+    // Swallowing this used to leave the Insights tab spinning forever with no
+    // way to tell a slow query from a broken one.
+    try {
+      const stats = await api.stats.get()
+      set({ stats, statsError: null, statsLoaded: true })
+    } catch (e) {
+      // Deliberately not rethrown: every mutating action awaits loadStats after
+      // a write that already succeeded, and a stats failure must not make that
+      // write look like it failed.
+      set({
+        statsError: (e as Error)?.message || 'Could not load your statistics',
+        statsLoaded: true
+      })
+    }
   },
 
   addItem: async (item, status) => {

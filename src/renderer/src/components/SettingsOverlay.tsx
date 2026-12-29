@@ -6,6 +6,7 @@ import { cn } from '../lib/utils'
 import { ACCENTS, applyAccent, applyDensity, applyQuality } from '../lib/theme'
 import type { Density } from '../lib/theme'
 import StatusPaletteManager from './StatusPaletteManager'
+import ConfirmDialog from './ConfirmDialog'
 import { SUB_LANGUAGES, DEFAULT_SUB_LANGUAGE } from '../lib/languages'
 import type { Quality, tmdbConfig } from '@shared/types'
 
@@ -97,7 +98,7 @@ export default function SettingsOverlay() {
         /* an older main build without the channel just shows empty state */
       })
 
-api.settings.get<string>('subtitles.language').then(l => {
+    api.settings.get<string>('subtitles.language').then(l => {
       if (l) setSubLang(l)
       setSubsLoaded(true)
     })
@@ -106,7 +107,10 @@ api.settings.get<string>('subtitles.language').then(l => {
     api.settings.get<string>('subtitles.subdlKey').then(k => k && setSubdlKey(k))
     api.settings.get<string>('subtitles.wyzieKey').then(k => k && setWyzieKey(k))
     api.settings.get<string>('subtitles.subsourceKey').then(k => k && setSubsourceKey(k))
-    api.subtitles.stats().then(setSubCache).catch(() => undefined)
+    api.subtitles
+      .stats()
+      .then(setSubCache)
+      .catch(() => undefined)
   }, [open])
 
   /**
@@ -160,6 +164,9 @@ api.settings.get<string>('subtitles.language').then(l => {
       setBackupMsg((e as Error).message)
     }
   }
+
+  /** Restore wipes the library, so it goes through a confirmation first. */
+  const [confirmRestore, setConfirmRestore] = useState(false)
 
   const handleImport = async () => {
     setBackupMsg(null)
@@ -257,7 +264,16 @@ api.settings.get<string>('subtitles.language').then(l => {
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-br from-[#1a1d25] to-[#0b0c0f] text-gold">
                   <svg viewBox="0 0 512 512" className="h-[18px] w-[18px]" aria-hidden="true">
                     <g transform="rotate(-22 256 256)">
-                      <ellipse cx="256" cy="256" rx="180" ry="78" fill="none" stroke="currentColor" strokeWidth="9" opacity="0.45" />
+                      <ellipse
+                        cx="256"
+                        cy="256"
+                        rx="180"
+                        ry="78"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="9"
+                        opacity="0.45"
+                      />
                     </g>
                     <path d="M170 148 L170 364 L382 256 Z" fill="currentColor" />
                     <circle cx="423" cy="218" r="16" fill="currentColor" opacity="0.9" />
@@ -304,7 +320,12 @@ api.settings.get<string>('subtitles.language').then(l => {
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-ink-soft transition hover:border-gold hover:text-gold"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-                    <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    <path
+                      d="M6 6L18 18M18 6L6 18"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
                   </svg>
                 </button>
               </header>
@@ -382,7 +403,8 @@ api.settings.get<string>('subtitles.language').then(l => {
                     <section>
                       <SectionLabel>Accent theme</SectionLabel>
                       <p className="mt-1.5 text-xs leading-relaxed text-ink-dim">
-                        Recolors the logo, active tabs, buttons, and focus glow across the whole app.
+                        Recolors the logo, active tabs, buttons, and focus glow across the whole
+                        app.
                       </p>
                       <div className="mt-3 grid grid-cols-2 gap-2">
                         {ACCENTS.map(a => (
@@ -549,8 +571,19 @@ api.settings.get<string>('subtitles.language').then(l => {
                       {adBlock && (
                         <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald/25 bg-emerald/5 px-3.5 py-2.5 text-[11px] text-emerald">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-                            <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                            <path d="M8.5 12l2.5 2.5L16 9.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                            <path
+                              d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M8.5 12l2.5 2.5L16 9.5"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
                           </svg>
                           Protected at the network layer — ads never reach the renderer.
                         </div>
@@ -565,9 +598,20 @@ api.settings.get<string>('subtitles.language').then(l => {
                         watch automatically, so your stats stay current without manual entry.
                       </p>
                       <div className="mt-3 flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[11px] text-ink-soft">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" className="shrink-0 text-gold">
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          className="shrink-0 text-gold"
+                        >
                           <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
-                          <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                          <path
+                            d="M12 7.5V12l3 2"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
                         </svg>
                         Resume points are stored locally and expire after 30 days.
                       </div>
@@ -585,19 +629,18 @@ api.settings.get<string>('subtitles.language').then(l => {
                     <section>
                       <SectionLabel>Subtitles</SectionLabel>
                       <p className="mt-1.5 text-xs leading-relaxed text-ink-dim">
-                        Subtitles are fetched on demand and cached locally, so they work
-                        offline and never cost you a second download. Where the player reports
-                        its own position, timing is exact and the
-                        <strong className="mx-1 text-ink-soft">Sync</strong> button reads
-                        &ldquo;In sync&rdquo;. A few providers stay silent, and there you press
-                        it once when a line you recognise appears.
+                        Subtitles are fetched on demand and cached locally, so they work offline and
+                        never cost you a second download. Where the player reports its own position,
+                        timing is exact and the
+                        <strong className="mx-1 text-ink-soft">Sync</strong> button reads &ldquo;In
+                        sync&rdquo;. A few providers stay silent, and there you press it once when a
+                        line you recognise appears.
                       </p>
                       <p className="mt-1.5 text-xs leading-relaxed text-ink-dim">
-                        No provider has a title you want — Sinhala tracks in particular? Use
-                        the folder button in the player to import an .srt, .vtt, .ass or .zip
-                        you already have. The episode and language are read from the file
-                        name, and the Appearance panel sets size, colour, backing and
-                        position for every title.
+                        No provider has a title you want — Sinhala tracks in particular? Use the
+                        folder button in the player to import an .srt, .vtt, .ass or .zip you
+                        already have. The episode and language are read from the file name, and the
+                        Appearance panel sets size, colour, backing and position for every title.
                       </p>
 
                       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -625,7 +668,7 @@ api.settings.get<string>('subtitles.language').then(l => {
                         </button>
                       </div>
 
-<input
+                      <input
                         type="password"
                         value={subdlKey}
                         onChange={e => setSubdlKey(e.target.value)}
@@ -633,10 +676,9 @@ api.settings.get<string>('subtitles.language').then(l => {
                         className="no-drag mt-2.5 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
                       />
                       <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
-                        Get a free key at subdl.com/panel/api. SubDL inherited Subscene's
-                        archive, is keyed by TMDB id, and has the best series coverage of the
-                        three sources. Nothing works without an account except the built-in
-                        provider below.
+                        Get a free key at subdl.com/panel/api. SubDL inherited Subscene's archive,
+                        is keyed by TMDB id, and has the best series coverage of the three sources.
+                        Nothing works without an account except the built-in provider below.
                       </p>
 
                       <input
@@ -647,8 +689,8 @@ api.settings.get<string>('subtitles.language').then(l => {
                         className="no-drag mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
                       />
                       <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
-                        One key searches 14 upstream sources by IMDb or TMDB id, Sinhala
-                        included. Free keys cover three sources at 1,000 requests/day from
+                        One key searches 14 upstream sources by IMDb or TMDB id, Sinhala included.
+                        Free keys cover three sources at 1,000 requests/day from
                         sub.wyzie.io/redeem.
                       </p>
 
@@ -660,9 +702,9 @@ api.settings.get<string>('subtitles.language').then(l => {
                         className="no-drag mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
                       />
                       <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
-                        SubScene successor with a real JSON API; looks a title up by IMDb id
-                        and spells the language out, so Sinhala is language=sinhala. Free keys
-                        allow 7,200 requests/day from subsource.net/api-docs.
+                        SubScene successor with a real JSON API; looks a title up by IMDb id and
+                        spells the language out, so Sinhala is language=sinhala. Free keys allow
+                        7,200 requests/day from subsource.net/api-docs.
                       </p>
 
                       <input
@@ -673,10 +715,10 @@ api.settings.get<string>('subtitles.language').then(l => {
                         className="no-drag mt-3 w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-dim focus:border-gold focus:outline-none"
                       />
                       <p className="mt-2 text-[10.5px] leading-relaxed text-ink-dim">
-                        The built-in source needs no account and stays on by default.
-                        OpenSubtitles has the largest catalogue but a free key only allows 20
-                        downloads a day, so it works best as a fallback. Keys stay on this
-                        machine and go nowhere except the provider you paste them into.
+                        The built-in source needs no account and stays on by default. OpenSubtitles
+                        has the largest catalogue but a free key only allows 20 downloads a day, so
+                        it works best as a fallback. Keys stay on this machine and go nowhere except
+                        the provider you paste them into.
                       </p>
 
                       <div className="mt-3 flex items-center gap-2">
@@ -691,7 +733,9 @@ api.settings.get<string>('subtitles.language').then(l => {
                             try {
                               const res = await api.subtitles.clear()
                               setSubCache(await api.subtitles.stats())
-                              setAutoMsg?.(`Cleared ${res.files} cached ${res.files === 1 ? 'track' : 'tracks'}.`)
+                              setAutoMsg?.(
+                                `Cleared ${res.files} cached ${res.files === 1 ? 'track' : 'tracks'}.`
+                              )
                             } catch (e) {
                               setAutoMsg?.((e as Error).message)
                             } finally {
@@ -713,19 +757,28 @@ api.settings.get<string>('subtitles.language').then(l => {
                     <section>
                       <SectionLabel>Automatic cloud backup</SectionLabel>
                       <p className="mt-1.5 text-xs leading-relaxed text-ink-dim">
-                        This is how CineTrack backs up to Google Drive, OneDrive, or iCloud: pick the
-                        folder your sync client watches, and every backup lands there encrypted.
+                        This is how CineTrack backs up to Google Drive, OneDrive, or iCloud: pick
+                        the folder your sync client watches, and every backup lands there encrypted.
                         Nothing is ever uploaded by the app itself — your sync client does it, so no
                         account login or cloud permission is needed.
                       </p>
                       <div className="mt-3 flex items-center gap-2">
                         <div className="flex h-fit min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[11px] text-ink-soft">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" className="shrink-0 text-gold">
-                            <path d="M3 7.5A2.5 2.5 0 015.5 5h3.2l1.5 2h8.3A2.5 2.5 0 0121 9.5v8A2.5 2.5 0 0118.5 20h-13A2.5 2.5 0 013 17.5v-10z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            className="shrink-0 text-gold"
+                          >
+                            <path
+                              d="M3 7.5A2.5 2.5 0 015.5 5h3.2l1.5 2h8.3A2.5 2.5 0 0121 9.5v8A2.5 2.5 0 0118.5 20h-13A2.5 2.5 0 013 17.5v-10z"
+                              stroke="currentColor"
+                              strokeWidth="1.7"
+                              strokeLinejoin="round"
+                            />
                           </svg>
-                          <span className="truncate">
-                            {autoFolder ?? 'No folder chosen yet'}
-                          </span>
+                          <span className="truncate">{autoFolder ?? 'No folder chosen yet'}</span>
                         </div>
                         <button
                           onClick={handleChooseFolder}
@@ -831,7 +884,7 @@ api.settings.get<string>('subtitles.language').then(l => {
                           Export backup
                         </button>
                         <button
-                          onClick={handleImport}
+                          onClick={() => setConfirmRestore(true)}
                           disabled={!backupPass || busy}
                           className="flex-1 rounded-lg border border-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink-soft transition hover:border-gold/40 hover:text-gold disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -839,7 +892,9 @@ api.settings.get<string>('subtitles.language').then(l => {
                         </button>
                       </div>
                       {backupMsg && (
-                        <p className="mt-2.5 text-[11px] leading-relaxed text-ink-dim">{backupMsg}</p>
+                        <p className="mt-2.5 text-[11px] leading-relaxed text-ink-dim">
+                          {backupMsg}
+                        </p>
                       )}
                     </section>
 
@@ -909,19 +964,22 @@ api.settings.get<string>('subtitles.language').then(l => {
           </motion.div>
         </motion.div>
       )}
+      <ConfirmDialog
+        open={confirmRestore}
+        title="Restore this backup?"
+        body="Every title, status, viewing and list currently in CineTrack is replaced by the contents of the backup file. This cannot be undone."
+        confirmLabel="Restore"
+        onClose={() => setConfirmRestore(false)}
+        onConfirm={() => {
+          setConfirmRestore(false)
+          void handleImport()
+        }}
+      />
     </AnimatePresence>
   )
 }
 
-function ToggleRow({
-  on,
-  onClick,
-  label
-}: {
-  on: boolean
-  onClick: () => void
-  label: string
-}) {
+function ToggleRow({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
     <button
       onClick={onClick}
@@ -949,5 +1007,9 @@ function ToggleRow({
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-dim">{children}</div>
+  return (
+    <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-dim">
+      {children}
+    </div>
+  )
 }

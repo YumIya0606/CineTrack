@@ -13,6 +13,7 @@ export default function ListsView() {
   const loadCollections = useCollections(s => s.loadCollections)
   const createCollection = useCollections(s => s.createCollection)
   const deleteCollection = useCollections(s => s.deleteCollection)
+  const renameCollection = useCollections(s => s.renameCollection)
   // Membership can change from the detail panel while this tab sits in the
   // background — refetch when it does.
   const itemsVersion = useCollections(s => s.itemsVersion)
@@ -102,7 +103,12 @@ export default function ListsView() {
           className="flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-4 py-2 text-sm font-semibold text-gold transition hover:bg-gold/20"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-            <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            <path
+              d="M12 5v14M5 12h14"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
           </svg>
           New list
         </button>
@@ -166,8 +172,8 @@ export default function ListsView() {
           <div>
             <h3 className="font-display text-lg font-bold text-ink">No lists yet</h3>
             <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-soft">
-              Shelves group titles however you like — “Comfort movies”, “To show a friend”,
-              “Best endings”. Create one, then add titles from any poster.
+              Shelves group titles however you like — “Comfort movies”, “To show a friend”, “Best
+              endings”. Create one, then add titles from any poster.
             </p>
           </div>
           <button
@@ -185,6 +191,7 @@ export default function ListsView() {
               collection={c}
               active={c.id === activeId}
               onClick={() => setActiveId(c.id)}
+              onRename={name => renameCollection(c.id, name, c.description ?? null)}
               onDelete={() => setDeleteTarget(c)}
             />
           ))}
@@ -273,13 +280,62 @@ function CollectionChip({
   collection,
   active,
   onClick,
+  onRename,
   onDelete
 }: {
   collection: Collection
   active: boolean
   onClick: () => void
+  onRename: (name: string) => Promise<void>
   onDelete: () => void
 }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(collection.name)
+  const [error, setError] = useState<string | null>(null)
+
+  const commit = async () => {
+    const name = draft.trim()
+    if (!name || name === collection.name) {
+      setEditing(false)
+      setDraft(collection.name)
+      return
+    }
+    try {
+      await onRename(name)
+      setEditing(false)
+    } catch (e) {
+      setError((e as Error)?.message || 'Could not rename that list')
+    }
+  }
+
+  if (editing) {
+    return (
+      <div className="flex items-center gap-1.5 rounded-full border border-gold bg-gold/15 px-2.5 py-1.5">
+        <input
+          autoFocus
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') void commit()
+            if (e.key === 'Escape') {
+              setEditing(false)
+              setDraft(collection.name)
+            }
+          }}
+          className="w-32 rounded bg-transparent text-sm font-medium text-ink focus:outline-none"
+        />
+        <button
+          onClick={() => void commit()}
+          title="Save name"
+          className="text-[11px] font-semibold text-gold"
+        >
+          Save
+        </button>
+        {error && <span className="text-[10px] text-crimson">{error}</span>}
+      </div>
+    )
+  }
+
   return (
     <div
       className={cn(
@@ -301,12 +357,46 @@ function CollectionChip({
         </span>
       </button>
       <button
+        onClick={() => {
+          setDraft(collection.name)
+          setEditing(true)
+        }}
+        title="Rename list"
+        className="opacity-0 transition group-hover:opacity-100"
+      >
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          className="text-ink-dim hover:text-gold"
+        >
+          <path
+            d="M4 20h4L20 8l-4-4L4 16v4z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      <button
         onClick={onDelete}
         title="Delete list"
         className="opacity-0 transition group-hover:opacity-100"
       >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" className="text-ink-dim hover:text-crimson-soft">
-          <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          className="text-ink-dim hover:text-crimson-soft"
+        >
+          <path
+            d="M6 6L18 18M18 6L6 18"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
         </svg>
       </button>
     </div>

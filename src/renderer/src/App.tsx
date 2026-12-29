@@ -133,8 +133,8 @@ export default function App() {
       if (e.code === 'Digit5') setView('watchlist')
       if (e.code === 'Digit6') setView('lists')
       if (e.code === 'Digit7') setView('stats')
-      if (e.code === 'KeyS' && !e.ctrlKey && !e.metaKey) setView('stats')
-      if (e.code === 'Comma') setSettingsOpen(true)
+      if (e.code === 'KeyS' && !e.ctrlKey && !e.metaKey && !e.altKey) setView('stats')
+      if (e.code === 'Comma' && !e.ctrlKey && !e.metaKey && !e.altKey) setSettingsOpen(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

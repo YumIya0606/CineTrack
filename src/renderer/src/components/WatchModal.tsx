@@ -141,6 +141,12 @@ export default function WatchModal({
   const [autoMarked, setAutoMarked] = useState(false)
   /** A failed mark-watched write, shown next to the retry button. */
   const [markError, setMarkError] = useState<string | null>(null)
+  /**
+   * One automatic attempt per episode. Rolling `autoMarked` back after a failed
+   * write used to re-arm this very effect and fire the same IPC again every
+   * second; the retry has to be the user's choice.
+   */
+  const autoMarkTried = useRef(false)
   const resumed = useRef(false)
   const watchedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -211,8 +217,10 @@ export default function WatchModal({
     getResumePoint(tmdbId, kind)
       .then(pos => {
         if (!pos) return
-        const nextSource = pos.sourceId && SOURCES.some(s => s.id === pos.sourceId) ? pos.sourceId : sourceId
-        const nextSeason = kind === 'series' && pos.season ? Math.min(pos.season, seasonCount) : season
+        const nextSource =
+          pos.sourceId && SOURCES.some(s => s.id === pos.sourceId) ? pos.sourceId : sourceId
+        const nextSeason =
+          kind === 'series' && pos.season ? Math.min(pos.season, seasonCount) : season
         const nextEpisode = kind === 'series' && pos.episode ? pos.episode : episode
         if (nextSource !== sourceId) setSourceId(nextSource)
         if (kind === 'series') {
@@ -340,6 +348,7 @@ export default function WatchModal({
   useEffect(() => {
     setAutoMarked(false)
     setMarkError(null)
+    autoMarkTried.current = false
   }, [episodeKey])
 
   // An HLS playlist delivers a segment every few seconds. Ten seconds of
@@ -370,7 +379,7 @@ export default function WatchModal({
   // syncing provider we can require a genuine share of the film. Without one
   // we keep an elapsed-time fallback, but at a bar a glance cannot clear.
   useEffect(() => {
-    if (!src || !onMarkWatched || autoMarked) return
+    if (!src || !onMarkWatched || autoMarked || autoMarkTried.current) return
 
     const fraction = sync.duration ? sync.duration * 0.6 : 120
     const check = setInterval(() => {
@@ -378,6 +387,7 @@ export default function WatchModal({
       // depending on it tore this interval down before it could ever fire.
       if (positionRef.current < fraction) return
       clearInterval(check)
+      autoMarkTried.current = true
       // Wait for the write before claiming success: the header used to flip to
       // "Logged as watched" even when the IPC call rejected, and the retry
       // button had already gone, so the viewing was lost with no way back.
@@ -525,14 +535,23 @@ export default function WatchModal({
             <span className="text-ink-dim">Watch · </span>
             {title}
             {kind === 'series' && (
-              <span className="text-ink-dim"> · S{season} E{episode}</span>
+              <span className="text-ink-dim">
+                {' '}
+                · S{season} E{episode}
+              </span>
             )}
           </span>
           <div className="flex items-center gap-2">
             {autoMarked && (
               <span className="flex items-center gap-1.5 rounded-full border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-[11px] font-medium text-emerald">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M4 12.5l5 5L20 6.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path
+                    d="M4 12.5l5 5L20 6.5"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
                 </svg>
                 Logged as watched
               </span>
@@ -543,7 +562,13 @@ export default function WatchModal({
                 className="flex items-center gap-1.5 rounded-full border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-[11px] font-medium text-emerald transition hover:bg-emerald/20"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M4 12.5l5 5L20 6.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path
+                    d="M4 12.5l5 5L20 6.5"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
                 </svg>
                 Mark watched
               </button>
@@ -573,7 +598,12 @@ export default function WatchModal({
               className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-ink-soft transition hover:border-gold hover:text-gold"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                <path
+                  d="M6 6L18 18M18 6L6 18"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
               </svg>
             </button>
           </div>

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { api } from '../lib/api'
-import type { SubtitleProviderReport, SubtitleCandidate, SubtitleCue, SubtitleTrack } from '../lib/api'
+import type {
+  SubtitleProviderReport,
+  SubtitleCandidate,
+  SubtitleCue,
+  SubtitleTrack
+} from '../lib/api'
 import { cn } from '../lib/utils'
 import { SUB_LANGUAGES } from '../lib/languages'
 import {
@@ -160,13 +165,23 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
   // already picked or imported a track would otherwise overwrite their choice
   // (possibly with null, blanking the subtitles they just asked for).
   const trackToken = useRef(0)
+  /** The title/episode the on-screen track belongs to, so a language switch
+   *  can look for a cached file without blanking what is already rendering. */
+  const trackScope = useRef('')
   useEffect(() => {
     let cancelled = false
     const token = ++trackToken.current
+    const scope = `${tmdbId}|${kind}|${season}|${episode}`
+    const sameScope = trackScope.current === scope
+    trackScope.current = scope
     api.subtitles
       .cached(tmdbId, kind, language, season, episode)
       .then(t => {
-        if (!cancelled && token === trackToken.current) setTrack(t)
+        if (cancelled || token !== trackToken.current) return
+        // Same title, new language, nothing cached: keep the captions that are
+        // on screen instead of wiping them.
+        if (t === null && sameScope) return
+        setTrack(t)
       })
       .catch(() => undefined)
     return () => {
@@ -256,48 +271,51 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
     setNote(`Subtitle clock re-anchored to ${formatClock(seconds)}`)
   }, [clockDraft, onSetClock])
 
-  const search = useCallback(async () => {
-    setPickerOpen(true)
-    setLoading(true)
-    setError(null)
-    setReports(null)
-    try {
-      const res = await api.subtitles.search(
-        tmdbId,
-        kind,
-        imdbId,
-        season ?? null,
-        episode ?? null,
-        language
-      )
-      setCandidates(res.candidates)
-      setReports(res.providers)
-
-      if (!res.candidates.length) {
-        // Say *why* it was empty. "No subtitles found" for a rejected API key
-        // is indistinguishable from a film that genuinely has none, and the
-        // user has no way to tell which they are looking at.
-        if (res.nothingConfigured) {
-          setError('No subtitle source is set up. Add a SubDL key in Settings → Playback.')
-          return
-        }
-        const failed = res.providers.filter(p => !p.ok)
-        if (failed.length) {
-          setError(failed.map(p => `${p.label}: ${p.error}`).join('\n'))
-          return
-        }
-        setError(
-          imdbId
-            ? 'No subtitles found for this title.'
-            : "No subtitles found. This title has no IMDb id yet, which some sources need — open it once with TMDB connected."
+  const search = useCallback(
+    async (langOverride?: string) => {
+      setPickerOpen(true)
+      setLoading(true)
+      setError(null)
+      setReports(null)
+      try {
+        const res = await api.subtitles.search(
+          tmdbId,
+          kind,
+          imdbId,
+          season ?? null,
+          episode ?? null,
+          langOverride ?? language
         )
+        setCandidates(res.candidates)
+        setReports(res.providers)
+
+        if (!res.candidates.length) {
+          // Say *why* it was empty. "No subtitles found" for a rejected API key
+          // is indistinguishable from a film that genuinely has none, and the
+          // user has no way to tell which they are looking at.
+          if (res.nothingConfigured) {
+            setError('No subtitle source is set up. Add a SubDL key in Settings → Playback.')
+            return
+          }
+          const failed = res.providers.filter(p => !p.ok)
+          if (failed.length) {
+            setError(failed.map(p => `${p.label}: ${p.error}`).join('\n'))
+            return
+          }
+          setError(
+            imdbId
+              ? 'No subtitles found for this title.'
+              : 'No subtitles found. This title has no IMDb id yet, which some sources need — open it once with TMDB connected.'
+          )
+        }
+      } catch (e) {
+        setError((e as Error).message)
+      } finally {
+        setLoading(false)
       }
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setLoading(false)
-    }
-  }, [imdbId, season, episode, language, tmdbId, kind])
+    },
+    [imdbId, season, episode, language, tmdbId, kind]
+  )
 
   const load = useCallback(
     async (candidate: SubtitleCandidate) => {
@@ -383,158 +401,186 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
           swallowed clicks would make the embed's controls unreachable. */}
       <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-1.5">
         <div className="pointer-events-auto flex items-center gap-1.5">
-        {track && (
-          <>
-            {/* The clock the overlay is actually using. When it is our own
+          {track && (
+            <>
+              {/* The clock the overlay is actually using. When it is our own
                 wall clock (provider reports nothing) it can drift from the
                 picture after a seek or a restart, and clicking it lets the
                 user type the time they see on the player. */}
-            {onSetClock &&
-              (editingClock ? (
-                <input
-                  autoFocus
-                  value={clockDraft}
-                  onChange={e => setClockDraft(e.target.value)}
-                  onBlur={applyClock}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') applyClock()
-                    if (e.key === 'Escape') {
-                      setEditingClock(false)
-                      setClockDraft('')
+              {onSetClock &&
+                (editingClock ? (
+                  <input
+                    autoFocus
+                    value={clockDraft}
+                    onChange={e => setClockDraft(e.target.value)}
+                    onBlur={applyClock}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') applyClock()
+                      if (e.key === 'Escape') {
+                        setEditingClock(false)
+                        setClockDraft('')
+                      }
+                    }}
+                    placeholder="12:34"
+                    className="h-8 w-[76px] rounded-full border border-gold/50 bg-black/70 px-3 text-center text-[11px] tabular-nums text-white outline-none placeholder:text-white/35"
+                  />
+                ) : (
+                  <button
+                    onClick={() => {
+                      if (!clockEstimated) {
+                        setNote('The player reports its own time here — nothing to re-anchor')
+                        return
+                      }
+                      setClockDraft(formatClock(position))
+                      setEditingClock(true)
+                    }}
+                    title={
+                      clockEstimated
+                        ? 'Subtitle clock is estimated from elapsed time — click and type the time shown in the player to re-anchor it'
+                        : 'Playback position reported by the player'
                     }
-                  }}
-                  placeholder="12:34"
-                  className="h-8 w-[76px] rounded-full border border-gold/50 bg-black/70 px-3 text-center text-[11px] tabular-nums text-white outline-none placeholder:text-white/35"
-                />
-              ) : (
+                    className={cn(
+                      'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] tabular-nums backdrop-blur transition',
+                      clockEstimated
+                        ? 'border-white/15 bg-black/60 text-white/70 hover:border-gold/60 hover:text-gold'
+                        : 'border-emerald/30 bg-emerald/10 text-emerald'
+                    )}
+                  >
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+                      <path
+                        d="M12 7.5V12l3 2"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    {formatClock(position)}
+                  </button>
+                ))}
+
+              <button
+                onClick={syncNow}
+                title="Make the line on screen start right now (pins it to the current time)"
+                className={cn(
+                  'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold backdrop-blur transition',
+                  exactlySynced
+                    ? 'border-emerald/40 bg-emerald/10 text-emerald'
+                    : 'border-gold/50 bg-gold/15 text-gold hover:bg-gold/25'
+                )}
+              >
+                {exactlySynced ? (
+                  <>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M4 12.5l5 5L20 6.5"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    In sync
+                  </>
+                ) : (
+                  <>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="2" />
+                      <path
+                        d="M12 8v4l2.5 2.5"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    Sync
+                  </>
+                )}
+              </button>
+              <div className="flex h-8 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2 backdrop-blur">
+                <span className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                  delay
+                </span>
+                <button
+                  onClick={() => persistOffset(offset - 0.5)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
+                  title="Show subtitles 0.5s earlier"
+                >
+                  −
+                </button>
                 <button
                   onClick={() => {
-                    if (!clockEstimated) {
-                      setNote('The player reports its own time here — nothing to re-anchor')
-                      return
-                    }
-                    setClockDraft(formatClock(position))
-                    setEditingClock(true)
+                    if (offset === 0) return
+                    persistOffset(0)
+                    setNote('Subtitle delay reset to 0.0s')
                   }}
-                  title={
-                    clockEstimated
-                      ? 'Subtitle clock is estimated from elapsed time — click and type the time shown in the player to re-anchor it'
-                      : 'Playback position reported by the player'
-                  }
-                  className={cn(
-                    'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] tabular-nums backdrop-blur transition',
-                    clockEstimated
-                      ? 'border-white/15 bg-black/60 text-white/70 hover:border-gold/60 hover:text-gold'
-                      : 'border-emerald/30 bg-emerald/10 text-emerald'
-                  )}
+                  title="Click to reset the delay to 0.0s"
+                  className="min-w-[46px] rounded-full text-center text-[10.5px] tabular-nums text-white/75 transition hover:text-gold"
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
-                    <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                  {formatClock(position)}
+                  {offset >= 0 ? '+' : ''}
+                  {offset.toFixed(1)}s
                 </button>
-              ))}
-
-            <button
-              onClick={syncNow}
-              title="Make the line on screen start right now (pins it to the current time)"
-              className={cn(
-                'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold backdrop-blur transition',
-                exactlySynced
-                  ? 'border-emerald/40 bg-emerald/10 text-emerald'
-                  : 'border-gold/50 bg-gold/15 text-gold hover:bg-gold/25'
-              )}
-            >
-              {exactlySynced ? (
-                <>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M4 12.5l5 5L20 6.5"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  In sync
-                </>
-              ) : (
-                <>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="2" />
-                    <path d="M12 8v4l2.5 2.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                  Sync
-                </>
-              )}
-            </button>
-            <div className="flex h-8 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2 backdrop-blur">
-              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
-                delay
-              </span>
-              <button
-                onClick={() => persistOffset(offset - 0.5)}
-                className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
-                title="Show subtitles 0.5s earlier"
-              >
-                −
-              </button>
-              <button
-                onClick={() => {
-                  if (offset === 0) return
-                  persistOffset(0)
-                  setNote('Subtitle delay reset to 0.0s')
-                }}
-                title="Click to reset the delay to 0.0s"
-                className="min-w-[46px] rounded-full text-center text-[10.5px] tabular-nums text-white/75 transition hover:text-gold"
-              >
-                {offset >= 0 ? '+' : ''}
-                {offset.toFixed(1)}s
-              </button>
-              <button
-                onClick={() => persistOffset(offset + 0.5)}
-                className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
-                title="Show subtitles 0.5s later"
-              >
-                +
-              </button>
-            </div>
-          </>
-        )}
-
-        <button
-          onClick={importFile}
-          title="Import a subtitle file from disk (SRT, VTT, ASS, ZIP)"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/85 backdrop-blur transition hover:border-gold/60 hover:text-gold"
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4 7.5A1.5 1.5 0 015.5 6h3.2l1.6 2h7.2A1.5 1.5 0 0119 9.5v8A1.5 1.5 0 0117.5 19h-12A1.5 1.5 0 014 17.5v-10z"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            />
-            <path d="M12 11v4m0 0l-1.6-1.6M12 15l1.6-1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
-
-        <button
-          onClick={search}
-          title={track ? 'Choose different subtitles' : 'Load subtitles'}
-          className={cn(
-            'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold backdrop-blur transition',
-            track
-              ? 'border-white/15 bg-black/60 text-white/85 hover:border-gold/60 hover:text-gold'
-              : 'border-gold/50 bg-gold/15 text-gold hover:bg-gold/25'
+                <button
+                  onClick={() => persistOffset(offset + 0.5)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-white/80 transition hover:bg-white/10 hover:text-gold"
+                  title="Show subtitles 0.5s later"
+                >
+                  +
+                </button>
+              </div>
+            </>
           )}
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
-            <path d="M10 10.5a2 2 0 100 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-          {track ? 'CC' : 'Subtitles'}
-        </button>
+
+          <button
+            onClick={importFile}
+            title="Import a subtitle file from disk (SRT, VTT, ASS, ZIP)"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/60 text-white/85 backdrop-blur transition hover:border-gold/60 hover:text-gold"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M4 7.5A1.5 1.5 0 015.5 6h3.2l1.6 2h7.2A1.5 1.5 0 0119 9.5v8A1.5 1.5 0 0117.5 19h-12A1.5 1.5 0 014 17.5v-10z"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M12 11v4m0 0l-1.6-1.6M12 15l1.6-1.6"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+
+          <button
+            onClick={() => void search()}
+            title={track ? 'Choose different subtitles' : 'Load subtitles'}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold backdrop-blur transition',
+              track
+                ? 'border-white/15 bg-black/60 text-white/85 hover:border-gold/60 hover:text-gold'
+                : 'border-gold/50 bg-gold/15 text-gold hover:bg-gold/25'
+            )}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+              <rect
+                x="3"
+                y="5"
+                width="18"
+                height="14"
+                rx="2.5"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              />
+              <path
+                d="M10 10.5a2 2 0 100 3"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+            {track ? 'CC' : 'Subtitles'}
+          </button>
         </div>
       </div>
 
@@ -562,7 +608,13 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
               <div className="flex items-center gap-1.5">
                 <select
                   value={language}
-                  onChange={e => onLanguageChange?.(e.target.value)}
+                  onChange={e => {
+                    const code = e.target.value
+                    onLanguageChange?.(code)
+                    // The candidate list is per-language; without this the
+                    // header said one language while the rows were the old one.
+                    if (pickerOpen) void search(code)
+                  }}
                   className="no-drag cursor-pointer rounded-lg border border-line bg-surface px-2 py-1 text-[11px] text-ink-soft focus:border-gold focus:outline-none"
                 >
                   {SUB_LANGUAGES.map(l => (
@@ -576,7 +628,12 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                   className="flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-ink-soft transition hover:text-crimson"
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                    <path
+                      d="M6 6L18 18M18 6L6 18"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
                   </svg>
                 </button>
               </div>
@@ -587,7 +644,9 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                 it the footer is pushed past the modal's overflow-hidden edge
                 and the controls become unreachable. */}
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              {loading && <div className="px-3 py-6 text-center text-xs text-ink-dim">Searching…</div>}
+              {loading && (
+                <div className="px-3 py-6 text-center text-xs text-ink-dim">Searching…</div>
+              )}
               {!loading && error && (
                 <div className="px-3 py-5 text-center text-xs text-crimson-soft">
                   {error.split('\n').map((line, i) => (
@@ -668,7 +727,12 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                   )}
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <path d="M4 7h16M4 12h10M4 17h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    <path
+                      d="M4 7h16M4 12h10M4 17h7"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
                   </svg>
                   Appearance
                 </button>
@@ -684,9 +748,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                       max={32}
                       step={1}
                       value={appearance.sizePx}
-                      onChange={e =>
-                        patchAppearance({ sizePx: Number(e.target.value) })
-                      }
+                      onChange={e => patchAppearance({ sizePx: Number(e.target.value) })}
                       className="h-1 flex-1 cursor-pointer accent-gold"
                     />
                     <span className="w-9 text-right tabular-nums text-ink-dim">
@@ -702,9 +764,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                       max={1}
                       step={0.05}
                       value={appearance.backgroundOpacity}
-                      onChange={e =>
-                        patchAppearance({ backgroundOpacity: Number(e.target.value) })
-                      }
+                      onChange={e => patchAppearance({ backgroundOpacity: Number(e.target.value) })}
                       className="h-1 flex-1 cursor-pointer accent-gold"
                     />
                     <span className="w-9 text-right tabular-nums text-ink-dim">
@@ -760,9 +820,7 @@ export default function SubtitleOverlay(props: SubtitleOverlayProps) {
                     >
                       Outline
                     </button>
-                    <span className="ml-auto text-[10px] text-ink-dim">
-                      Saved for every title
-                    </span>
+                    <span className="ml-auto text-[10px] text-ink-dim">Saved for every title</span>
                   </div>
                 </div>
               )}

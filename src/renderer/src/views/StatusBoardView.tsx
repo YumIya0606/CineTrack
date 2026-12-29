@@ -709,7 +709,10 @@ function BoardRowItem({
   return (
     <div
       className={cn(
-        'group grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-4 border-b border-line/60 px-4 py-3 transition last:border-b-0 hover:bg-surface-2/50 sm:grid-cols-[18px_minmax(0,1fr)_9rem_4.5rem_auto]',
+        // `relative` is what anchors the completion-date popup below this row;
+        // without it the popup was positioned against <main> and landed a
+        // viewport-height away from the row that opened it.
+        'group relative grid grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-4 border-b border-line/60 px-4 py-3 transition last:border-b-0 hover:bg-surface-2/50 sm:grid-cols-[18px_minmax(0,1fr)_9rem_4.5rem_auto]',
         selected && 'bg-gold/[0.055]'
       )}
     >

@@ -30,6 +30,14 @@ export default function StatusPaletteManager() {
   const [newLabel, setNewLabel] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  /** A failed palette write (an empty label, for one) used to reject with
+   *  nobody looking — the row simply snapped back with no explanation. */
+  const patch = (fn: () => Promise<unknown>) => {
+    setErr(null)
+    void Promise.resolve()
+      .then(fn)
+      .catch((e: Error) => setErr(e?.message || 'Could not update that status'))
+  }
   const [deleteTarget, setDeleteTarget] = useState<StatusDef | null>(null)
 
   const handleCreate = async () => {
@@ -106,7 +114,9 @@ export default function StatusPaletteManager() {
       </div>
 
       {(msg || err) && (
-        <p className={cn('mb-3 text-[11px]', err ? 'text-crimson' : 'text-emerald')}>{err ?? msg}</p>
+        <p className={cn('mb-3 text-[11px]', err ? 'text-crimson' : 'text-emerald')}>
+          {err ?? msg}
+        </p>
       )}
 
       {/* List */}
@@ -118,10 +128,10 @@ export default function StatusPaletteManager() {
             index={i}
             total={statuses.length}
             onMove={move}
-            onToggleWatchTime={v => updateStatus(s.id, { countsTowardWatchTime: v })}
-            onToggleDerivable={v => updateStatus(s.id, { derivable: v })}
-            onRename={label => updateStatus(s.id, { label })}
-            onColor={color => updateStatus(s.id, { color })}
+            onToggleWatchTime={v => patch(() => updateStatus(s.id, { countsTowardWatchTime: v }))}
+            onToggleDerivable={v => patch(() => updateStatus(s.id, { derivable: v }))}
+            onRename={label => patch(() => updateStatus(s.id, { label }))}
+            onColor={color => patch(() => updateStatus(s.id, { color }))}
             onDelete={() => setDeleteTarget(s)}
           />
         ))}
@@ -180,7 +190,13 @@ function StatusRow({
           aria-label="Move up"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
-            <path d="M6 15l6-6 6 6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M6 15l6-6 6 6"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
         </button>
         <button
@@ -190,7 +206,13 @@ function StatusRow({
           aria-label="Move down"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none">
-            <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M6 9l6 6 6-6"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
         </button>
       </div>
@@ -264,7 +286,12 @@ function StatusRow({
           icon={
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
-              <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path
+                d="M12 7.5V12l3 2"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
             </svg>
           }
           label="Watch time"
@@ -275,7 +302,12 @@ function StatusRow({
           onClick={() => onToggleDerivable(!def.derivable)}
           icon={
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-              <path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              <path
+                d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
             </svg>
           }
           label="Auto"
@@ -288,7 +320,12 @@ function StatusRow({
             title="Delete this status — its titles move to Planned"
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-              <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path
+                d="M6 6L18 18M18 6L6 18"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
             </svg>
             Delete
           </button>

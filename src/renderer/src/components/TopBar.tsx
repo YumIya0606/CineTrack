@@ -36,6 +36,18 @@ export default function TopBar() {
 
   const [tmdb, setTmdb] = useState<tmdbConfig | null>(null)
   const [bellOpen, setBellOpen] = useState(false)
+  /** IMDb import: a busy guard so a double-click can't start two runs, and a
+   *  short-lived note so the result (or the error) is actually visible. */
+  const [checking, setChecking] = useState(false)
+  const [checkError, setCheckError] = useState<string | null>(null)
+  const [imdbBusy, setImdbBusy] = useState(false)
+  const [imdbNote, setImdbNote] = useState<{ text: string; error?: boolean } | null>(null)
+
+  useEffect(() => {
+    if (!imdbNote) return
+    const t = setTimeout(() => setImdbNote(null), 6000)
+    return () => clearTimeout(t)
+  }, [imdbNote])
 
   useEffect(() => {
     let cancelled = false
@@ -138,24 +150,49 @@ export default function TopBar() {
                 >
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <span className="text-xs font-semibold text-ink">Notifications</span>
-                    {unread > 0 && (
-<button
+                    <div className="flex items-center gap-2.5">
+                      {/* The hourly sweep can be up to an hour stale; a "check
+                          now" is the only way to ask for a fresh look. */}
+                      <button
+                        onClick={async () => {
+                          if (checking) return
+                          setChecking(true)
+                          try {
+                            await api.notifications.check()
+                            await loadNotifications()
+                          } catch (e) {
+                            setCheckError((e as Error)?.message || 'Could not check for updates')
+                          } finally {
+                            setChecking(false)
+                          }
+                        }}
+                        disabled={checking}
+                        className="text-[10.5px] font-medium text-ink-dim transition hover:text-gold disabled:opacity-50"
+                      >
+                        {checking ? 'Checking…' : 'Check now'}
+                      </button>
+                      {unread > 0 && (
+                        <button
                           onClick={() => dismissAll().catch(() => undefined)}
                           className="text-[10.5px] font-medium text-ink-dim transition hover:text-gold"
                         >
                           Clear all
                         </button>
-                    )}
+                      )}
+                    </div>
                   </div>
+                  {checkError && (
+                    <div className="border-b border-line px-4 py-2 text-[11px] text-crimson">
+                      {checkError}
+                    </div>
+                  )}
                   <div className="max-h-[300px] overflow-y-auto p-2">
                     {notificationsError && unread === 0 ? (
                       <div className="px-3 py-6 text-center text-xs text-crimson/90">
                         Couldn’t load notifications — {notificationsError}
                       </div>
                     ) : !notificationsLoaded && unread === 0 ? (
-                      <div className="px-3 py-6 text-center text-xs text-ink-dim">
-                        Loading…
-                      </div>
+                      <div className="px-3 py-6 text-center text-xs text-ink-dim">Loading…</div>
                     ) : unread === 0 ? (
                       <div className="px-3 py-6 text-center text-xs text-ink-dim">
                         You're all caught up.
@@ -188,9 +225,7 @@ export default function TopBar() {
                             )}
                           />
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-medium text-ink">
-                              {n.title}
-                            </div>
+                            <div className="truncate text-xs font-medium text-ink">{n.title}</div>
                             {n.body && (
                               <div className="mt-0.5 truncate text-[11px] text-ink-dim">
                                 {n.body}
@@ -212,7 +247,12 @@ export default function TopBar() {
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
               <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
-              <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <path
+                d="M16.5 16.5L21 21"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
             </svg>
             <span className="hidden text-xs font-medium md:inline">Search</span>
             <kbd className="hidden rounded border border-line bg-surface px-1 text-[9.5px] text-ink-dim md:inline">
@@ -268,20 +308,58 @@ export default function TopBar() {
       </div>
 
       {/* Bottom-right: IMDb import */}
-      <div className="pointer-events-none fixed bottom-5 right-5 z-20">
+      <div className="pointer-events-none fixed bottom-5 right-5 z-20 flex flex-col items-end gap-2">
+        {imdbNote && (
+          <span
+            className={cn(
+              'pointer-events-auto max-w-[260px] truncate rounded-full border px-3 py-1.5 text-[11px] backdrop-blur-xl',
+              imdbNote.error
+                ? 'border-crimson/40 bg-crimson/10 text-crimson'
+                : 'border-emerald/40 bg-emerald/10 text-emerald'
+            )}
+          >
+            {imdbNote.text}
+          </span>
+        )}
         <button
+          disabled={imdbBusy}
           onClick={async () => {
-            await api.library.importImdb()
-            // Import writes straight to the DB; without a reload every view
-            // would keep showing the pre-import library until restart.
-            await loadLibrary()
-            await loadStats()
+            // A failed import used to be an unhandled rejection: the user
+            // picked a CSV and simply nothing happened.
+            setImdbBusy(true)
+            setImdbNote(null)
+            try {
+              const res = await api.library.importImdb()
+              // Import writes straight to the DB; without a reload every view
+              // would keep showing the pre-import library until restart.
+              await loadLibrary()
+              await loadStats()
+              if (res && res.imported + res.skipped > 0) {
+                setImdbNote({
+                  text: `Imported ${res.imported} ${res.imported === 1 ? 'title' : 'titles'}${
+                    res.skipped ? ` · ${res.skipped} skipped` : ''
+                  }`
+                })
+              } else if (res) {
+                setImdbNote({ text: 'Nothing new in that file' })
+              }
+            } catch (e) {
+              setImdbNote({ text: (e as Error)?.message || 'Import failed', error: true })
+            } finally {
+              setImdbBusy(false)
+            }
           }}
           title="Import your IMDb ratings export"
-          className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#12141a]/80 px-3.5 py-2 text-xs font-medium text-ink-soft backdrop-blur-xl transition hover:border-gold/50 hover:text-gold"
+          className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#12141a]/80 px-3.5 py-2 text-xs font-medium text-ink-soft backdrop-blur-xl transition hover:border-gold/50 hover:text-gold disabled:cursor-not-allowed disabled:opacity-50"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M12 3v12m0 0l-4-4m4 4l4-4"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
             <path d="M4 19h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
           Import IMDb
@@ -300,7 +378,8 @@ export default function TopBar() {
             <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-azure/30 bg-azure/10 px-3.5 py-1.5 backdrop-blur-xl">
               <span className="h-1.5 w-1.5 rounded-full bg-azure" />
               <span className="text-[11px] text-ink-soft">
-                Add a TMDB key in Settings to unlock the full live catalog, trailers & episode tracking
+                Add a TMDB key in Settings to unlock the full live catalog, trailers & episode
+                tracking
               </span>
             </div>
           </motion.div>

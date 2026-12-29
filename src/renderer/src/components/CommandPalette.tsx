@@ -141,14 +141,62 @@ export default function CommandPalette() {
   const actions = useMemo<PaletteAction[]>(() => {
     const compact = document.documentElement.classList.contains('density-compact')
     return [
-      { id: 'home', label: 'Go to Home', hint: 'Continue watching', icon: '⌂', run: () => setView('home') },
-      { id: 'discover', label: 'Go to Discover', hint: 'Browse the live catalog', icon: '◈', run: () => setView('discover') },
-      { id: 'board', label: 'Open Status board', hint: 'Filter and re-status titles', icon: '▦', run: () => setView('board') },
-      { id: 'library', label: 'Go to Library', hint: 'Everything you have tracked', icon: '▤', run: () => setView('library') },
-      { id: 'watchlist', label: 'Open Watchlist', hint: 'Titles queued up', icon: '☆', run: () => setView('watchlist') },
-      { id: 'lists', label: 'Open Lists', hint: 'Shelves and collections', icon: '☰', run: () => setView('lists') },
-      { id: 'stats', label: 'Open Insights', hint: 'Your watching patterns', icon: '◔', run: () => setView('stats') },
-      { id: 'bulk', label: 'Add watched history', hint: 'Paste titles or import CSV', icon: '＋', run: () => setBulkOpen(true) },
+      {
+        id: 'home',
+        label: 'Go to Home',
+        hint: 'Continue watching',
+        icon: '⌂',
+        run: () => setView('home')
+      },
+      {
+        id: 'discover',
+        label: 'Go to Discover',
+        hint: 'Browse the live catalog',
+        icon: '◈',
+        run: () => setView('discover')
+      },
+      {
+        id: 'board',
+        label: 'Open Status board',
+        hint: 'Filter and re-status titles',
+        icon: '▦',
+        run: () => setView('board')
+      },
+      {
+        id: 'library',
+        label: 'Go to Library',
+        hint: 'Everything you have tracked',
+        icon: '▤',
+        run: () => setView('library')
+      },
+      {
+        id: 'watchlist',
+        label: 'Open Watchlist',
+        hint: 'Titles queued up',
+        icon: '☆',
+        run: () => setView('watchlist')
+      },
+      {
+        id: 'lists',
+        label: 'Open Lists',
+        hint: 'Shelves and collections',
+        icon: '☰',
+        run: () => setView('lists')
+      },
+      {
+        id: 'stats',
+        label: 'Open Insights',
+        hint: 'Your watching patterns',
+        icon: '◔',
+        run: () => setView('stats')
+      },
+      {
+        id: 'bulk',
+        label: 'Add watched history',
+        hint: 'Paste titles or import CSV',
+        icon: '＋',
+        run: () => setBulkOpen(true)
+      },
       {
         id: 'density',
         label: compact ? 'Switch to comfortable density' : 'Switch to compact density',
@@ -171,17 +219,26 @@ export default function CommandPalette() {
           await loadStats()
         }
       },
-      { id: 'settings', label: 'Open Settings', hint: 'Keys, playback, backup', icon: '⚙', run: () => setSettingsOpen(true) },
-      { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'See every shortcut', icon: '⌨', run: () => setShortcutsOpen(true) }
+      {
+        id: 'settings',
+        label: 'Open Settings',
+        hint: 'Keys, playback, backup',
+        icon: '⚙',
+        run: () => setSettingsOpen(true)
+      },
+      {
+        id: 'shortcuts',
+        label: 'Keyboard shortcuts',
+        hint: 'See every shortcut',
+        icon: '⌨',
+        run: () => setShortcutsOpen(true)
+      }
     ]
   }, [setView, setBulkOpen, setSettingsOpen, setShortcutsOpen, loadLibrary, loadStats])
 
   const q = normalizeSearchQuery(query).toLowerCase()
   const matchingActions = useMemo(
-    () =>
-      q
-        ? actions.filter(a => `${a.label} ${a.hint}`.toLowerCase().includes(q))
-        : actions,
+    () => (q ? actions.filter(a => `${a.label} ${a.hint}`.toLowerCase().includes(q)) : actions),
     [actions, q]
   )
 
@@ -192,7 +249,10 @@ export default function CommandPalette() {
     const actionRows = matchingActions.map(a => ({ kind: 'action' as const, action: a }))
     const itemRows = results.map(item => ({ kind: 'item' as const, item }))
     const personRows = people.map(person => ({ kind: 'person' as const, person }))
-    const collectionRows = collections.map(collection => ({ kind: 'collection' as const, collection }))
+    const collectionRows = collections.map(collection => ({
+      kind: 'collection' as const,
+      collection
+    }))
     return q
       ? [...itemRows, ...personRows, ...collectionRows, ...actionRows]
       : [...actionRows, ...itemRows]
@@ -218,9 +278,17 @@ export default function CommandPalette() {
     await saveRecent(item)
   }
 
+  const [addError, setAddError] = useState<string | null>(null)
   const handleQuickAdd = async (item: CatalogItem, status: 'completed' | 'planned') => {
-    await addItem(item, status)
-    setOpen(false)
+    setAddError(null)
+    try {
+      await addItem(item, status)
+      setOpen(false)
+    } catch (e) {
+      // Previously an unhandled rejection: the click looked like a no-op and
+      // the palette stayed open with nothing added and no explanation.
+      setAddError((e as Error)?.message || 'Could not add that title')
+    }
   }
 
   /**
@@ -271,188 +339,203 @@ export default function CommandPalette() {
 
   return (
     <>
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          data-overlay
-          className="fixed inset-0 z-40 flex items-start justify-center pt-[12vh]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          onClick={() => setOpen(false)}
-        >
-          <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" />
+      <AnimatePresence>
+        {open && (
           <motion.div
-            ref={cardRef}
-            className="glass-strong relative flex h-fit max-h-[68vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            onClick={e => e.stopPropagation()}
-            onKeyDown={onKeyDown}
+            data-overlay
+            className="fixed inset-0 z-40 flex items-start justify-center pt-[12vh]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setOpen(false)}
           >
-            {/* Search input */}
-            <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" className="shrink-0 text-gold">
-                <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
-                <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Search titles, or type a command…"
-                className="no-drag w-full bg-transparent text-[15px] text-ink placeholder:text-ink-dim focus:outline-none"
-                spellCheck={false}
-              />
-              <kbd className="shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-dim">
-                ESC
-              </kbd>
-              {connected && (
-                <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald/40 bg-emerald/10 px-2 py-0.5 text-[10px] font-semibold text-emerald">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
-                  Live catalog
-                </span>
-              )}
-            </div>
-
-            {/* Results */}
-            <div
-              ref={listRef}
-              // Keep focus in the search field when a row is clicked: without
-              // this the input blurs and the arrow keys stop reaching the card.
-              onMouseDown={e => e.preventDefault()}
-              className="min-h-0 flex-1 overflow-y-auto p-2"
+            <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" />
+            <motion.div
+              ref={cardRef}
+              className="glass-strong relative flex h-fit max-h-[68vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
+              initial={{ opacity: 0, y: -12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={e => e.stopPropagation()}
+              onKeyDown={onKeyDown}
             >
-              {q && loading && (
-                <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-ink-dim">
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-gold" />
-                  Searching the catalog…
-                </div>
-              )}
-
-              {q && !loading && liveError && (
-                <div className="mx-2 mb-1 rounded-lg border border-crimson/30 bg-crimson/10 px-3 py-2 text-[11px] leading-relaxed text-crimson">
-                  Live TMDB search failed — showing matches from your local catalog only. Check your
-                  connection or API key in Settings.
-                </div>
-              )}
-
-              {!q && (
-                <PaletteLabel>Quick actions</PaletteLabel>
-              )}
-              {!q &&
-                matchingActions.map((action, i) => (
-                  <ActionRow
-                    key={action.id}
-                    action={action}
-                    selected={selected === actionOffset + i}
-                    onHover={() => setSelected(actionOffset + i)}
-                    onRun={() => runAction(action)}
+              {/* Search input */}
+              <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="shrink-0 text-gold"
+                >
+                  <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
+                  <path
+                    d="M16.5 16.5L21 21"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
                   />
-                ))}
-
-              {!q && results.length > 0 && <PaletteLabel>Recent</PaletteLabel>}
-              {q && results.length > 0 && (
-                <PaletteLabel>
-                  {loading ? 'Best titles so far' : `Titles · ${results.length}`}
-                </PaletteLabel>
-              )}
-              {results.map((item, i) => (
-                <ItemRow
-                  key={catalogKey(item)}
-                  item={item}
-                  selected={selected === itemOffset + i}
-                  onHover={() => setSelected(itemOffset + i)}
-                  onOpen={() => handleSelect(item)}
-                  onQuickAdd={status => handleQuickAdd(item, status)}
+                </svg>
+                <input
+                  ref={inputRef}
+                  value={query}
+                  onChange={e => {
+                    setQuery(e.target.value)
+                    if (addError) setAddError(null)
+                  }}
+                  placeholder="Search titles, or type a command…"
+                  className="no-drag w-full bg-transparent text-[15px] text-ink placeholder:text-ink-dim focus:outline-none"
+                  spellCheck={false}
                 />
-              ))}
+                <kbd className="shrink-0 rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-dim">
+                  ESC
+                </kbd>
+                {connected && (
+                  <span className="flex shrink-0 items-center gap-1 rounded-full border border-emerald/40 bg-emerald/10 px-2 py-0.5 text-[10px] font-semibold text-emerald">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                    Live catalog
+                  </span>
+                )}
+              </div>
 
-              {q && people.length > 0 && (
-                <PaletteLabel>People · {people.length}</PaletteLabel>
-              )}
-              {q &&
-                people.map((person, i) => (
-                  <PersonRow
-                    key={person.id}
-                    person={person}
-                    selected={selected === personOffset + i}
-                    onHover={() => setSelected(personOffset + i)}
-                    onOpen={() => {
-                      setPersonId(person.id)
-                      setOpen(false)
-                    }}
+              {/* Results */}
+              <div
+                ref={listRef}
+                // Keep focus in the search field when a row is clicked: without
+                // this the input blurs and the arrow keys stop reaching the card.
+                onMouseDown={e => e.preventDefault()}
+                className="min-h-0 flex-1 overflow-y-auto p-2"
+              >
+                {q && loading && (
+                  <div className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-ink-dim">
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-gold" />
+                    Searching the catalog…
+                  </div>
+                )}
+
+                {q && !loading && liveError && (
+                  <div className="mx-2 mb-1 rounded-lg border border-crimson/30 bg-crimson/10 px-3 py-2 text-[11px] leading-relaxed text-crimson">
+                    Live TMDB search failed — showing matches from your local catalog only. Check
+                    your connection or API key in Settings.
+                  </div>
+                )}
+
+                {!q && <PaletteLabel>Quick actions</PaletteLabel>}
+                {!q &&
+                  matchingActions.map((action, i) => (
+                    <ActionRow
+                      key={action.id}
+                      action={action}
+                      selected={selected === actionOffset + i}
+                      onHover={() => setSelected(actionOffset + i)}
+                      onRun={() => runAction(action)}
+                    />
+                  ))}
+
+                {addError && (
+                  <div className="mx-3 mb-2 rounded-lg border border-crimson/40 bg-crimson/10 px-3 py-2 text-[11px] text-crimson">
+                    Couldn't add that title — {addError}
+                  </div>
+                )}
+                {!q && results.length > 0 && <PaletteLabel>Recent</PaletteLabel>}
+                {q && results.length > 0 && (
+                  <PaletteLabel>
+                    {loading ? 'Best titles so far' : `Titles · ${results.length}`}
+                  </PaletteLabel>
+                )}
+                {results.map((item, i) => (
+                  <ItemRow
+                    key={catalogKey(item)}
+                    item={item}
+                    selected={selected === itemOffset + i}
+                    onHover={() => setSelected(itemOffset + i)}
+                    onOpen={() => handleSelect(item)}
+                    onQuickAdd={status => handleQuickAdd(item, status)}
                   />
                 ))}
 
-              {q && collections.length > 0 && (
-                <PaletteLabel>Collections · {collections.length}</PaletteLabel>
-              )}
-              {q &&
-                collections.map((collection, i) => (
-                  <CollectionRow
-                    key={collection.id}
-                    collection={collection}
-                    selected={selected === collectionOffset + i}
-                    onHover={() => setSelected(collectionOffset + i)}
-                    onOpen={() => {
-                      setCollectionId(collection.id)
-                      setOpen(false)
-                    }}
-                  />
-                ))}
+                {q && people.length > 0 && <PaletteLabel>People · {people.length}</PaletteLabel>}
+                {q &&
+                  people.map((person, i) => (
+                    <PersonRow
+                      key={person.id}
+                      person={person}
+                      selected={selected === personOffset + i}
+                      onHover={() => setSelected(personOffset + i)}
+                      onOpen={() => {
+                        setPersonId(person.id)
+                        setOpen(false)
+                      }}
+                    />
+                  ))}
 
-              {q && !loading && matchingActions.length > 0 && (
-                <PaletteLabel>Actions</PaletteLabel>
-              )}
-              {q &&
-                matchingActions.map((action, i) => (
-                  <ActionRow
-                    key={action.id}
-                    action={action}
-                    selected={selected === actionOffset + i}
-                    onHover={() => setSelected(actionOffset + i)}
-                    onRun={() => runAction(action)}
-                  />
-                ))}
+                {q && collections.length > 0 && (
+                  <PaletteLabel>Collections · {collections.length}</PaletteLabel>
+                )}
+                {q &&
+                  collections.map((collection, i) => (
+                    <CollectionRow
+                      key={collection.id}
+                      collection={collection}
+                      selected={selected === collectionOffset + i}
+                      onHover={() => setSelected(collectionOffset + i)}
+                      onOpen={() => {
+                        setCollectionId(collection.id)
+                        setOpen(false)
+                      }}
+                    />
+                  ))}
 
-              {!q && !loading && results.length === 0 && (
-                <div className="px-3 py-3 text-center text-[11px] text-ink-dim">
-                  Type to search the catalog, or pick an action above.
+                {q && !loading && matchingActions.length > 0 && (
+                  <PaletteLabel>Actions</PaletteLabel>
+                )}
+                {q &&
+                  matchingActions.map((action, i) => (
+                    <ActionRow
+                      key={action.id}
+                      action={action}
+                      selected={selected === actionOffset + i}
+                      onHover={() => setSelected(actionOffset + i)}
+                      onRun={() => runAction(action)}
+                    />
+                  ))}
+
+                {!q && !loading && results.length === 0 && (
+                  <div className="px-3 py-3 text-center text-[11px] text-ink-dim">
+                    Type to search the catalog, or pick an action above.
+                  </div>
+                )}
+                {q && !loading && rows.length === 0 && (
+                  <div className="px-3 py-6 text-center text-sm text-ink-dim">
+                    {liveError
+                      ? 'TMDB could not be reached, and nothing in your local catalog matches. Check your connection, then try again.'
+                      : connected
+                        ? 'No matches found. Try a different spelling or title.'
+                        : 'No local matches. Add a TMDB key in Settings to search the full live catalog.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer hints */}
+              <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[11px] text-ink-dim">
+                <div className="flex items-center gap-3">
+                  <span>
+                    <kbd className="rounded border border-line bg-surface-2 px-1">↑↓</kbd> navigate
+                  </span>
+                  <span>
+                    <kbd className="rounded border border-line bg-surface-2 px-1">↵</kbd> run
+                  </span>
                 </div>
-              )}
-              {q && !loading && rows.length === 0 && (
-                <div className="px-3 py-6 text-center text-sm text-ink-dim">
-                  {liveError
-                    ? 'TMDB could not be reached, and nothing in your local catalog matches. Check your connection, then try again.'
-                    : connected
-                      ? 'No matches found. Try a different spelling or title.'
-                      : 'No local matches. Add a TMDB key in Settings to search the full live catalog.'}
-                </div>
-              )}
-            </div>
-
-            {/* Footer hints */}
-            <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[11px] text-ink-dim">
-              <div className="flex items-center gap-3">
                 <span>
-                  <kbd className="rounded border border-line bg-surface-2 px-1">↑↓</kbd> navigate
-                </span>
-                <span>
-                  <kbd className="rounded border border-line bg-surface-2 px-1">↵</kbd> run
+                  {rows.length} {q ? 'results' : 'commands'}
                 </span>
               </div>
-              <span>
-                {rows.length} {q ? 'results' : 'commands'}
-              </span>
-            </div>
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
 
       {personId !== null && (
         <PersonModal
