@@ -73,7 +73,7 @@ export default function TopBar() {
   return (
     <>
       {/* Top bar */}
-      <div className="pointer-events-none fixed inset-x-0 top-9 z-20 flex items-center justify-between px-5 py-2.5">
+      <div className="pointer-events-none fixed inset-x-0 top-7 z-20 flex items-center justify-between px-5 py-2.5">
         {/* Logo (icon only — the wordmark collided with the tabs) */}
         <button
           onClick={() => setView('home')}
@@ -370,7 +370,7 @@ export default function TopBar() {
       <AnimatePresence>
         {tmdb && !connected && (
           <motion.div
-            className="pointer-events-none fixed inset-x-0 top-[64px] z-10 flex justify-center"
+            className="pointer-events-none fixed inset-x-0 top-[56px] z-10 flex justify-center"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}

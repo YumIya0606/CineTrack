@@ -155,7 +155,7 @@ export default function App() {
           last row of a long board is never hidden underneath them. */}
       <main
         ref={scrollRef}
-        className="relative h-full overflow-y-auto pt-[120px]"
+        className="relative h-full overflow-y-auto pt-[108px]"
         style={{ paddingBottom: '7.5rem' }}
       >
         {/*

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { cn } from '../lib/utils'
-import Logo from './Logo'
 
 /**
  * The window's own title bar.
@@ -11,6 +10,10 @@ import Logo from './Logo'
  * replaces the OS-drawn caption, which looked nothing like the rest of the app:
  * a grey slab with a system font above a UI built from gold, glass and
  * rounded pills.
+ *
+ * The strip itself is invisible: no name, no logo, no bar — just the three
+ * window controls floating in the top-right corner, which keeps the chrome
+ * out of the way of the player underneath.
  *
  * Layering rules that matter here:
  *   - the strip is a drag region (`-webkit-app-region: drag`), and every
@@ -45,24 +48,21 @@ export default function TitleBar() {
   return (
     <div
       data-titlebar
-      className="fixed inset-x-0 top-0 z-[80] flex h-9 items-center justify-between border-b border-gold/10 bg-[#0b0c0f]/70 px-3 backdrop-blur-xl select-none"
+      // h-7 keeps the grab strip above the player's own header without a
+      // visible bar eating vertical space.
+      className="fixed inset-x-0 top-0 z-[80] flex h-7 items-center justify-end pr-2 select-none"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-      // Only the empty bar toggles: the event bubbles up from the control
+      // Only the empty strip toggles: the event bubbles up from the control
       // buttons, so a fast double-click on Maximise would toggle three times.
       onDoubleClick={e => {
         if (e.target === e.currentTarget) toggle()
       }}
     >
-      {/* Left: mark + wordmark */}
-      <div className="flex items-center gap-2 pl-1">
-        <span className="flex h-5 w-5 items-center justify-center rounded-md border border-white/10 bg-gradient-to-br from-[#1a1d25] to-[#0b0c0f] text-gold shadow-glow">
-          <Logo className="h-3 w-3" />
-        </span>
-        <span className="text-[11px] font-semibold tracking-[0.18em] text-ink-soft/80">CINETRACK</span>
-      </div>
-
       {/* Right: window controls */}
-      <div className="no-drag flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+      <div
+        className="no-drag flex items-center gap-0.5 rounded-xl bg-[#0b0c0f]/45 px-1 py-0.5 backdrop-blur-md"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
         <button
           onClick={() => api.win.minimize()}
           data-win="minimize"

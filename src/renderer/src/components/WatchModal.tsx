@@ -602,7 +602,7 @@ export default function WatchModal({
       className={cn(
         'fixed inset-0 flex items-center justify-center',
         // Above the custom title bar (z-80) so the video really covers it.
-        playerFullscreen ? 'z-[130] p-0' : 'z-[60] p-6'
+        playerFullscreen ? 'z-[130] p-0' : 'z-[60] p-8'
       )}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -616,7 +616,11 @@ export default function WatchModal({
           'relative overflow-hidden bg-black',
           playerFullscreen
             ? 'flex h-full w-full flex-col rounded-none'
-            : 'w-[min(1100px,95vw)] rounded-2xl border border-white/10 shadow-2xl'
+            : // Height-aware: the video is 16:9, so on a short screen (a TV at
+              // 1280x768) a width-only card overflowed off both edges and our
+              // header — the Fullscreen button included — slid under the title
+              // bar. Cap the width by the height the viewport actually leaves.
+              'max-h-[calc(100vh_-_64px)] w-[min(1100px,95vw,calc((100vh_-_220px)*16/9))] rounded-2xl border border-white/10 shadow-2xl'
         )}
         initial={{ scale: 0.95, y: 12, opacity: 0 }}
         animate={{ scale: 1, y: 0, opacity: 1 }}
