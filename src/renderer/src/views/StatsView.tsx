@@ -69,7 +69,21 @@ export default function StatsView() {
   const library = useData(s => s.library)
   const [shareOpen, setShareOpen] = useState(false)
 
-  if (!stats || stats.totalTitles === 0) {
+  // Still loading (or the query failed) is not the same as having nothing to
+  // show: a populated library used to flash "No statistics yet" on every visit.
+  if (!stats) {
+    return (
+      <div className="flex min-h-full items-center justify-center px-8 py-7">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-2 w-40 animate-pulse rounded-full bg-surface-2" />
+          <div className="h-2 w-28 animate-pulse rounded-full bg-surface-2" />
+          <p className="mt-2 text-xs text-ink-dim">Crunching your watch history…</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (stats.totalTitles === 0) {
     return (
       <div className="flex min-h-full items-center justify-center px-8 py-7">
         <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed border-line bg-surface/40 px-12 py-16 text-center">

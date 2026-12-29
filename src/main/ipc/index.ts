@@ -332,7 +332,9 @@ export function registerIpcHandlers(): void {
 
   /* ---------- App ---------- */
   ipcMain.handle(IPC.APP_OPEN_DATA_DIR, async () => {
-    shell.openPath(getDataDir())
+    // openPath rejects on failure; un-awaited it became an unhandled rejection.
+    const err = await shell.openPath(getDataDir()).catch(e => (e as Error).message)
+    if (err) console.error('[app] could not open the data folder:', err)
   })
   ipcMain.handle(IPC.APP_VERSION, () => app.getVersion())
 
@@ -577,6 +579,12 @@ export function registerIpcHandlers(): void {
       episode?: number | null,
       languageCode?: string
     ) => {
+      // A path-import route with no dialog in front of it is a test seam, and
+      // the renderer should never be able to name an arbitrary file to read in
+      // a shipped build. The dialog route (SUBTITLES_IMPORT) is the real one.
+      if (app.isPackaged) {
+        return { cancelled: false as const, error: 'Not available in a packaged build' }
+      }
       try {
         return {
           cancelled: false as const,

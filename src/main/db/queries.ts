@@ -33,6 +33,36 @@ export function rowToCatalog(row: typeof catalog.$inferSelect): CatalogItem {
   }
 }
 
+/**
+ * Maps a hand-written SQL row back onto the Drizzle shape.
+ *
+ * Three search queries below are raw SQL (FTS5 and COLLATE NOCASE have no
+ * Drizzle equivalent), and raw rows keep the column names as they are in the
+ * database. Casting them straight to `$inferSelect` type-checked but left every
+ * camelCase field undefined — so search results arrived with no poster, no
+ * backdrop and no TMDB id, and every enrichment read them as null.
+ */
+function rowFromRaw(raw: Record<string, unknown>): typeof catalog.$inferSelect {
+  return {
+    id: raw.id as number,
+    tmdbId: (raw.tmdb_id ?? null) as number | null,
+    imdbId: (raw.imdb_id ?? null) as string | null,
+    title: raw.title as string,
+    originalTitle: (raw.original_title ?? null) as string | null,
+    kind: raw.kind as 'movie' | 'series',
+    year: (raw.year ?? null) as number | null,
+    endYear: (raw.end_year ?? null) as number | null,
+    genres: (raw.genres ?? '') as string,
+    runtimeMinutes: (raw.runtime_minutes ?? null) as number | null,
+    voteAverage: (raw.vote_average ?? null) as number | null,
+    voteCount: (raw.vote_count ?? null) as number | null,
+    overview: (raw.overview ?? null) as string | null,
+    posterPath: (raw.poster_path ?? null) as string | null,
+    backdropPath: (raw.backdrop_path ?? null) as string | null,
+    popularity: (raw.popularity ?? null) as number | null
+  }
+}
+
 function rowToLibrary(row: {
   catalog: typeof catalog.$inferSelect
   library: typeof library.$inferSelect
@@ -79,14 +109,15 @@ export function searchCatalog(query: string, limit = 24): CatalogItem[] {
     // A one-letter title ("V", "M") or a punctuation-only paste still deserves
     // a real lookup rather than the whole popular catalog.
     const rawLike = `%${q.replace(/[%_]/g, '')}%`
-    return getRaw()
+    const likeRows = getRaw()
       .prepare(`
         SELECT * FROM catalog
         WHERE title LIKE ? COLLATE NOCASE OR COALESCE(original_title, '') LIKE ? COLLATE NOCASE
         ORDER BY popularity DESC
         LIMIT ?
       `)
-      .all(rawLike, rawLike, limit) as CatalogItem[]
+      .all(rawLike, rawLike, limit) as Record<string, unknown>[]
+    return likeRows.map(r => rowToCatalog(rowFromRaw(r)))
   }
 
   // Prefer FTS5 for prefix/prefix-token matching; fall back to LIKE for short
@@ -103,8 +134,8 @@ export function searchCatalog(query: string, limit = 24): CatalogItem[] {
       ORDER BY rank, c.popularity DESC
       LIMIT ?2
     `)
-    const rows = fts.all({ 1: term, 2: limit }) as (typeof catalog.$inferSelect)[]
-    if (rows.length > 0) return rows.map(rowToCatalog)
+    const rows = fts.all({ 1: term, 2: limit }) as Record<string, unknown>[]
+    if (rows.length > 0) return rows.map(r => rowToCatalog(rowFromRaw(r)))
   } catch {
     /* index missing or the query is malformed — fall through to LIKE */
   }
@@ -116,7 +147,7 @@ export function searchCatalog(query: string, limit = 24): CatalogItem[] {
     .map(() => `(c.title LIKE ? COLLATE NOCASE OR COALESCE(c.original_title, '') LIKE ? COLLATE NOCASE)`)
     .join(' AND ')
   const likeParams = tokens.flatMap(t => [`%${t}%`, `%${t}%`])
-  const rows = getRaw()
+  const fallbackRows = getRaw()
     .prepare(`
       SELECT c.* FROM catalog c
       WHERE ${clauses}
@@ -130,8 +161,8 @@ export function searchCatalog(query: string, limit = 24): CatalogItem[] {
         c.popularity DESC
       LIMIT ?
     `)
-    .all(...likeParams, q, `${q}%`, q, limit) as (typeof catalog.$inferSelect)[]
-  return rows.map(rowToCatalog)
+    .all(...likeParams, q, `${q}%`, q, limit) as Record<string, unknown>[]
+  return fallbackRows.map(r => rowToCatalog(rowFromRaw(r)))
 }
 
 export function getCatalogItem(id: number): CatalogItem | null {

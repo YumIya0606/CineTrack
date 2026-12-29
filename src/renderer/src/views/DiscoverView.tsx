@@ -52,6 +52,8 @@ export default function DiscoverView() {
   const [genreIds, setGenreIds] = useState<number[]>([])
   const [genrePanelOpen, setGenrePanelOpen] = useState(false)
   const [hideInLibrary, setHideInLibrary] = useState(false)
+  /** Last discover failure — a missing TMDB key or a dead connection. */
+  const [error, setError] = useState<string | null>(null)
   const [minRating, setMinRating] = useState(0)
   const [maxRuntime, setMaxRuntime] = useState(0)
   const [fromYear, setFromYear] = useState<number | undefined>(undefined)
@@ -85,7 +87,7 @@ export default function DiscoverView() {
   }, [])
 
   const runSearch = useCallback(
-    async (pageToFetch: number, reset: boolean) => {
+    async (pageToFetch: number, reset: boolean): Promise<boolean> => {
       const token = ++searchToken.current
       setLoading(true)
       const filters: DiscoverFilters = {
@@ -99,16 +101,21 @@ export default function DiscoverView() {
       }
       try {
         const data = await api.tmdb.discover(filters, pageToFetch)
-        if (token !== searchToken.current) return
+        if (token !== searchToken.current) return false
         setTotalPages(data.totalPages)
+        setError(null)
         if (reset) {
           setPage(1)
           setItems(data.items)
         } else {
           setItems(prev => [...prev, ...data.items])
         }
-      } catch {
-        /* network hiccup — keep what we have */
+        return true
+      } catch (e) {
+        // A failed request used to be swallowed, so a missing TMDB key or a
+        // dropped connection looked exactly like "no titles match".
+        if (token === searchToken.current) setError((e as Error).message)
+        return false
       } finally {
         if (token === searchToken.current) setLoading(false)
       }
@@ -431,6 +438,21 @@ export default function DiscoverView() {
       </AnimatePresence>
 
       {/* Results */}
+      {error && shown.length > 0 && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-crimson/30 bg-crimson/10 px-4 py-2.5 text-xs text-crimson">
+          <span>Couldn’t load more — {error}</span>
+          <button
+            onClick={async () => {
+              const next = page + 1
+              if (await runSearch(next, false)) setPage(next)
+            }}
+            disabled={loading}
+            className="rounded-lg border border-crimson/40 px-2.5 py-1 font-semibold transition hover:bg-crimson/20 disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {shown.length > 0 ? (
         <>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
@@ -441,10 +463,11 @@ export default function DiscoverView() {
           {page < totalPages && (
             <div className="mt-8 flex justify-center">
               <button
-                onClick={() => {
+                onClick={async () => {
                   const next = page + 1
-                  setPage(next)
-                  runSearch(next, false)
+                  // Advance only on success: a failed page-N request used to
+                  // move the counter anyway, so the next click skipped a page.
+                  if (await runSearch(next, false)) setPage(next)
                 }}
                 disabled={loading}
                 className="rounded-xl border border-gold/40 bg-gold/10 px-6 py-2.5 text-sm font-semibold text-gold transition hover:bg-gold/20 disabled:opacity-50"
@@ -458,6 +481,32 @@ export default function DiscoverView() {
         <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-line bg-surface/40 px-8 py-16 text-center">
           {loading ? (
             <div className="text-sm text-ink-dim">Browsing the catalog…</div>
+          ) : error ? (
+            <>
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-crimson/30 bg-crimson/10">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" className="text-crimson">
+                  <path
+                    d="M12 8v5m0 3.5v.2M10.3 4.3L3.2 17a2 2 0 001.7 3h14.2a2 2 0 001.7-3L13.7 4.3a2 2 0 00-3.4 0z"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-ink">Couldn’t reach TMDB</h3>
+                <p className="mx-auto mt-1.5 max-w-sm text-sm text-ink-soft">
+                  {error} — check the API key in Settings, or try again.
+                </p>
+              </div>
+              <button
+                onClick={() => runSearch(1, true)}
+                className="rounded-xl border border-gold/40 bg-gold/10 px-5 py-2 text-sm font-semibold text-gold transition hover:bg-gold/20"
+              >
+                Try again
+              </button>
+            </>
           ) : (
             <>
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-surface-2">
@@ -476,10 +525,9 @@ export default function DiscoverView() {
               </div>
               {hideInLibrary && page < totalPages && (
                 <button
-                  onClick={() => {
+                  onClick={async () => {
                     const next = page + 1
-                    setPage(next)
-                    runSearch(next, false)
+                    if (await runSearch(next, false)) setPage(next)
                   }}
                   disabled={loading}
                   className="rounded-xl border border-gold/40 bg-gold/10 px-5 py-2 text-sm font-semibold text-gold transition hover:bg-gold/20 disabled:opacity-50"

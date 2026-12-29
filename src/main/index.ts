@@ -16,7 +16,15 @@ import { setupTray, showMainWindow } from './tray'
 if (!app.requestSingleInstanceLock()) {
   app.exit(0)
 } else {
-  app.on('second-instance', () => showMainWindow())
+  app.on(
+    'second-instance',
+    () => {
+      // A destroyed window (crash, failed load) leaves nothing to show, so a
+      // second launch has to open a new one rather than doing nothing.
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      else showMainWindow()
+    }
+  )
 }
 
 app.whenReady()

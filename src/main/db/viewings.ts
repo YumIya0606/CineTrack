@@ -36,11 +36,14 @@ export function listViewings(libraryId: number): ViewingEntry[] {
 
 export function viewingsCount(libraryId: number): number {
   const db = getDb()
-  return db
-    .select({ id: viewingLog.id })
+  // COUNT(*) in SQL: the old version selected every row of the history and
+  // counted them in JS, which on a long log reads the whole table for a badge.
+  const row = db
+    .select({ count: sql<number>`count(*)` })
     .from(viewingLog)
     .where(eq(viewingLog.libraryId, libraryId))
-    .all().length
+    .get()
+  return row?.count ?? 0
 }
 
 

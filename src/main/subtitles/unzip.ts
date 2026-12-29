@@ -1,5 +1,8 @@
 import { inflateRawSync } from 'zlib'
 
+/** Largest single entry we will inflate out of a downloaded archive. */
+const MAX_ENTRY_BYTES = 16 << 20
+
 /**
  * Minimal ZIP reader, just enough for subtitle packs.
  *
@@ -73,7 +76,10 @@ export function unzip(buf: Buffer): ZipEntry[] {
 
     try {
       if (method === 0) entries.push({ name, data: Buffer.from(raw) })
-      else if (method === 8) entries.push({ name, data: inflateRawSync(raw) })
+      // Capped: a ZIP that claims a small compressed size can still inflate to
+      // gigabytes, and this runs in the main process on a downloaded file.
+      else if (method === 8)
+        entries.push({ name, data: inflateRawSync(raw, { maxOutputLength: MAX_ENTRY_BYTES }) })
       // Other methods (bzip2, xz, LZMA) don't appear in subtitle packs.
     } catch {
       /* a corrupt entry shouldn't sink the whole archive */

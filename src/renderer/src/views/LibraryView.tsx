@@ -167,12 +167,19 @@ export default function LibraryView() {
                 : 'No titles match the current filter. Try “All” or clear the filter box.'}
             </p>
           </div>
-          {library.length === 0 && (
+          {library.length === 0 ? (
             <button
               onClick={() => setCommandOpen(true)}
               className="rounded-xl border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition hover:bg-gold/25"
             >
               Search to add
+            </button>
+          ) : (
+            <button
+              onClick={() => setFilter('all')}
+              className="rounded-xl border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition hover:bg-gold/25"
+            >
+              Clear filters
             </button>
           )}
         </div>

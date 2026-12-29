@@ -3,6 +3,26 @@ import { getSetting } from '../db/queries'
 import { unzip, looksLikeZip, pickEpisodeEntry } from './unzip'
 import type { ProviderContext, SubtitleCandidate, SubtitleProvider } from './types'
 
+/**
+ * Read a response body with a hard cap.
+ *
+ * A hostile (or merely broken) source answering a subtitle request with a
+ * multi-gigabyte body — or an HTML page instead of a ZIP — would otherwise be
+ * buffered whole in the main process. 8 MB is far above the largest real
+ * subtitle file and far below anything that hurts.
+ */
+const MAX_BODY_BYTES = 8 << 20
+
+async function readCapped(res: Response, label: string): Promise<Buffer> {
+  const declared = Number(res.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw new Error(`${label} too large (${Math.round(declared / 1024)} KB)`)
+  }
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (buf.byteLength > MAX_BODY_BYTES) throw new Error(`${label} too large`)
+  return buf
+}
+
 const REQUEST_TIMEOUT_MS = 15000
 
 /**
@@ -462,9 +482,16 @@ export const wyzieProvider: SubtitleProvider = {
   },
 
   async download(candidate: SubtitleCandidate): Promise<string> {
-    const res = await fetch(candidate.id, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    // The URL comes from a candidate the renderer handed back, so it is
+    // checked rather than trusted: the main process should only ever fetch
+    // Wyzie's own download host.
+    const parsed = new URL(candidate.id)
+    if (parsed.protocol !== 'https:' || !/(^|\.)wyzie\.(io|sub)$/.test(parsed.hostname)) {
+      throw new Error('Wyzie download refused: unexpected host')
+    }
+    const res = await fetch(parsed.toString(), { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`Wyzie download ${res.status}`)
-    return decodeText(Buffer.from(await res.arrayBuffer()))
+    return decodeText(await readCapped(res, 'Wyzie file'))
   }
 }
 

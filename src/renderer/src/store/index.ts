@@ -89,6 +89,9 @@ interface CollectionsState {
 interface NotificationsState {
   notifications: NotificationItem[]
   loadNotifications: () => Promise<void>
+  /** True once a load has succeeded — tells "no notifications" from "not loaded". */
+  notificationsLoaded: boolean
+  notificationsError: string | null
   dismiss: (id: number) => Promise<void>
   /** Clears the whole bell in one reload — avoids N racing list refreshes. */
   dismissAll: () => Promise<void>
@@ -280,10 +283,18 @@ export const useCollections = create<CollectionsState>((set, get) => ({
 
 export const useNotifications = create<NotificationsState>((set, get) => ({
   notifications: [],
+  notificationsLoaded: false,
+  notificationsError: null,
 
   loadNotifications: async () => {
-    const notifications = await api.notifications.list()
-    set({ notifications })
+    try {
+      const notifications = await api.notifications.list()
+      set({ notifications, notificationsLoaded: true, notificationsError: null })
+    } catch (e) {
+      // The bell used to show "You're all caught up" when the list could not be
+      // read at all — a false empty state over a failed query.
+      set({ notificationsError: (e as Error).message || 'Could not load notifications' })
+    }
   },
 
   dismiss: async id => {

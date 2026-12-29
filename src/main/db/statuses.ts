@@ -150,13 +150,17 @@ export function deleteStatus(id: number): { reassigned: number } {
     throw new Error('Built-in statuses can’t be deleted — hide them by renaming instead')
   }
 
-  const reassigned = db
-    .update(library)
-    .set({ status: 'planned', updatedAt: new Date().toISOString() })
-    .where(eq(library.status, row.key))
-    .run().changes
-
-  db.delete(statusDefs).where(eq(statusDefs.id, id)).run()
+  // Both statements in one transaction: a failure between them would leave the
+  // library pointing at a status that no longer exists.
+  let reassigned = 0
+  db.transaction(() => {
+    reassigned = db
+      .update(library)
+      .set({ status: 'planned', updatedAt: new Date().toISOString() })
+      .where(eq(library.status, row.key))
+      .run().changes
+    db.delete(statusDefs).where(eq(statusDefs.id, id)).run()
+  })
   return { reassigned }
 }
 

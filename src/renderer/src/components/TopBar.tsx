@@ -28,6 +28,8 @@ export default function TopBar() {
   const loadLibrary = useData(s => s.loadLibrary)
   const loadStats = useData(s => s.loadStats)
   const notifications = useNotifications(s => s.notifications)
+  const notificationsLoaded = useNotifications(s => s.notificationsLoaded)
+  const notificationsError = useNotifications(s => s.notificationsError)
   const dismiss = useNotifications(s => s.dismiss)
   const dismissAll = useNotifications(s => s.dismissAll)
   const loadNotifications = useNotifications(s => s.loadNotifications)
@@ -99,7 +101,7 @@ export default function TopBar() {
             <button
               onClick={() => {
                 setBellOpen(o => !o)
-                if (!bellOpen) loadNotifications()
+                if (!bellOpen) loadNotifications().catch(() => undefined)
               }}
               title="Notifications"
               className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-[#12141a]/80 text-ink-soft backdrop-blur-xl transition hover:border-gold/50 hover:text-gold"
@@ -146,7 +148,15 @@ export default function TopBar() {
                     )}
                   </div>
                   <div className="max-h-[300px] overflow-y-auto p-2">
-                    {unread === 0 ? (
+                    {notificationsError && unread === 0 ? (
+                      <div className="px-3 py-6 text-center text-xs text-crimson/90">
+                        Couldn’t load notifications — {notificationsError}
+                      </div>
+                    ) : !notificationsLoaded && unread === 0 ? (
+                      <div className="px-3 py-6 text-center text-xs text-ink-dim">
+                        Loading…
+                      </div>
+                    ) : unread === 0 ? (
                       <div className="px-3 py-6 text-center text-xs text-ink-dim">
                         You're all caught up.
                       </div>

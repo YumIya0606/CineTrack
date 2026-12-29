@@ -62,12 +62,25 @@ export function subtitleCacheKey(
   season?: number | null,
   episode?: number | null
 ): string {
-  const scope = kind === 'series' ? `s${season ?? 1}e${episode ?? 1}` : 'movie'
-  return `${tmdbId}-${scope}-${languageCode.toLowerCase()}`
+  // Both the language code and the episode numbers come from the renderer,
+  // and the key becomes a file name: a code like "../../foo" would have escaped
+  // the cache directory for both reads and writes. Everything is reduced to a
+  // safe alphabet, and non-numeric seasons/episodes coerce to their defaults.
+  const s = Number.isFinite(Number(season)) && Number(season) > 0 ? Math.floor(Number(season)) : 1
+  const e =
+    Number.isFinite(Number(episode)) && Number(episode) > 0 ? Math.floor(Number(episode)) : 1
+  const lang = String(languageCode ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 12) || 'und'
+  const scope = kind === 'series' ? `s${s}e${e}` : 'movie'
+  return `${tmdbId}-${scope}-${lang}`
 }
 
 function cachePath(key: string): string {
-  return join(cacheDir(), `${key}.json`)
+  // Belt and braces: even a hand-built key cannot step outside the cache dir.
+  const safe = key.replace(/[^a-zA-Z0-9_-]/g, '-')
+  return join(cacheDir(), `${safe}.json`)
 }
 
 export function readCachedTrack(key: string): SubtitleTrack | null {

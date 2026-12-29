@@ -152,7 +152,20 @@ export async function importBackup(passphrase: string): Promise<{ size: number }
   const iv = file.subarray(off, (off += IV_LEN))
   const tag = file.subarray(off, (off += 16))
   const headerLen = Number(file.subarray(off, (off += 8)).toString('utf8'))
-  const header = JSON.parse(file.subarray(off, (off += headerLen)).toString('utf8')) as BackupIndex
+  // A truncated or hand-edited file must give the "not a backup" message, not
+  // a raw SyntaxError from JSON.parse or a huge subarray read.
+  if (!Number.isFinite(headerLen) || headerLen <= 0 || off + headerLen > file.length) {
+    throw new Error('This file is not a CineTrack backup')
+  }
+  let header: BackupIndex
+  try {
+    header = JSON.parse(file.subarray(off, (off += headerLen)).toString('utf8')) as BackupIndex
+  } catch {
+    throw new Error('This file is not a CineTrack backup')
+  }
+  if (!header || typeof header !== 'object' || typeof header.magic !== 'string') {
+    throw new Error('This file is not a CineTrack backup')
+  }
   const enc = file.subarray(off)
 
   const key = scryptSync(passphrase, salt, KEY_LEN)

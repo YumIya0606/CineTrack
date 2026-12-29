@@ -3,6 +3,7 @@ import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { isStreamFrame } from './stream-guard'
 import { IPC } from '@shared/ipc'
+import { trayAvailable } from './tray'
 import { hardenEmbedContents } from './embed-cleaner'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -101,6 +102,12 @@ export function createWindow(): BrowserWindow {
   // fires, and app.quit() is unreachable — the app becomes unquittable.
   win.on('close', e => {
     if (isQuitting) return
+    // No tray icon means nothing could bring a hidden window back, so closing
+    // has to behave like a normal close instead of a hide.
+    if (!trayAvailable()) {
+      setQuitting()
+      return
+    }
     e.preventDefault()
     win.hide()
   })

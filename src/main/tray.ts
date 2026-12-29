@@ -7,6 +7,19 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
 let tray: Tray | null = null
 
+/**
+ * Whether a tray icon actually exists.
+ *
+ * The close handler hides the window instead of quitting, which is only safe
+ * if the tray lets the user bring it back. When the tray could not be created
+ * (a missing icon, a locked-down session) that design became a trap: a hidden
+ * window, no taskbar entry and no way to quit. So the close handler asks here
+ * and lets the window really close when there is nothing to restore it from.
+ */
+export function trayAvailable(): boolean {
+  return tray !== null
+}
+
 function iconPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'icon.png')

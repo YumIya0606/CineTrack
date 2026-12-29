@@ -300,11 +300,20 @@ export default function HomeView() {
         title="Discover"
         subtitle={library.length ? 'Popular right now' : 'Add these to start your library'}
       >
-        <Row>
-          {trending.slice(0, 12).map((item, i) => (
-            <PosterCard key={catalogKey(item)} item={item} index={i} style={{ width: "var(--poster-w)" }} />
-          ))}
-        </Row>
+        {trending.length > 0 ? (
+          <Row>
+            {trending.slice(0, 12).map((item, i) => (
+              <PosterCard key={catalogKey(item)} item={item} index={i} style={{ width: "var(--poster-w)" }} />
+            ))}
+          </Row>
+        ) : (
+          // An empty <Row> under the heading read as a broken section. Say what
+          // it needs instead.
+          <p className="rounded-2xl border border-dashed border-line bg-surface/40 px-5 py-6 text-sm text-ink-soft">
+            Nothing to show yet — connect TMDB in Settings for what’s popular right now, or add
+            your own titles and they’ll appear here.
+          </p>
+        )}
       </Section>
 
       {/* Empty state CTA */}

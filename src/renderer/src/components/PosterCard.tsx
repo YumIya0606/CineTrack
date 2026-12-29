@@ -56,9 +56,29 @@ function PosterCardImpl({
   // fallback for every void-returning handler.
   const handleClick = () => (onClick ? onClick() : openDetail(item))
 
+  // Quick-add used to fire blind: a double click ran the add twice, and a
+  // failure (a DB error, a full disk) looked exactly like a click that missed.
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!addError) return
+    const t = setTimeout(() => setAddError(null), 4000)
+    return () => clearTimeout(t)
+  }, [addError])
+
   const handleQuickAdd = async (e: React.MouseEvent, status: WatchStatus) => {
     e.stopPropagation()
-    await addItem(item, status)
+    if (adding) return
+    setAdding(true)
+    setAddError(null)
+    try {
+      await addItem(item, status)
+    } catch (err) {
+      setAddError((err as Error).message || 'Could not add this title')
+    } finally {
+      setAdding(false)
+    }
   }
 
   return (
@@ -118,18 +138,25 @@ function PosterCardImpl({
               {libraryItem.episodesWatched}/{libraryItem.episodesTotal} episodes
             </div>
           ) : null}
+          {addError && (
+            <div className="mt-2 rounded-md border border-crimson/40 bg-crimson/15 px-2 py-1 text-[10px] text-crimson">
+              {addError}
+            </div>
+          )}
           <div className="mt-2 flex gap-1.5">
             {!libraryItem && (
               <>
                 <button
                   onClick={e => handleQuickAdd(e, 'completed')}
-                  className="flex-1 rounded-md border border-gold/50 bg-gold/20 px-2 py-1 text-[10px] font-semibold text-gold backdrop-blur transition hover:bg-gold/35"
+                  disabled={adding}
+                  className="flex-1 rounded-md border border-gold/50 bg-gold/20 px-2 py-1 text-[10px] font-semibold text-gold backdrop-blur transition hover:bg-gold/35 disabled:opacity-50"
                 >
                   Watched
                 </button>
                 <button
                   onClick={e => handleQuickAdd(e, 'planned')}
-                  className="flex-1 rounded-md border border-white/20 bg-white/10 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur transition hover:bg-white/20"
+                  disabled={adding}
+                  className="flex-1 rounded-md border border-white/20 bg-white/10 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur transition hover:bg-white/20 disabled:opacity-50"
                 >
                   Plan
                 </button>

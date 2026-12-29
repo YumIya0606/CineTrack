@@ -21,6 +21,14 @@ export default function ListsView() {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [items, setItems] = useState<CatalogItem[]>([])
   const [itemsLoading, setItemsLoading] = useState(false)
+  /**
+   * A failed shelf fetch used to become an empty list, so a connection problem
+   * told the user their shelf was empty and to start adding titles that were
+   * already there.
+   */
+  const [itemsError, setItemsError] = useState<string | null>(null)
+  /** Bumped by the Retry button to re-run the shelf fetch. */
+  const [reloadKey, setReloadKey] = useState(0)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [newDesc, setNewDesc] = useState('')
@@ -44,13 +52,16 @@ export default function ListsView() {
     // the wrong titles to the selected shelf.
     let cancelled = false
     setItemsLoading(true)
+    setItemsError(null)
     api.collections
       .items(activeId)
       .then(res => {
         if (!cancelled) setItems(res)
       })
-      .catch(() => {
-        if (!cancelled) setItems([])
+      .catch((e: Error) => {
+        if (cancelled) return
+        setItems([])
+        setItemsError(e.message)
       })
       .finally(() => {
         if (!cancelled) setItemsLoading(false)
@@ -58,7 +69,7 @@ export default function ListsView() {
     return () => {
       cancelled = true
     }
-  }, [activeId, itemsVersion])
+  }, [activeId, itemsVersion, reloadKey])
 
   const handleCreate = async () => {
     const name = newName.trim()
@@ -212,16 +223,30 @@ export default function ListsView() {
             </>
           ) : (
             <div className="rounded-3xl border border-dashed border-line bg-surface/40 px-8 py-14 text-center">
-              <p className="text-sm text-ink-soft">
-                This shelf is empty. Hover any poster and use{' '}
-                <span className="font-medium text-gold">Add to list</span>, or search for a title.
-              </p>
-              <button
-                onClick={() => setCommandOpen(true)}
-                className="mt-4 rounded-xl border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition hover:bg-gold/25"
-              >
-                Find titles
-              </button>
+              {itemsError ? (
+                <>
+                  <p className="text-sm text-crimson">Couldn’t load this shelf — {itemsError}</p>
+                  <button
+                    onClick={() => setReloadKey(k => k + 1)}
+                    className="mt-4 rounded-xl border border-crimson/40 bg-crimson/10 px-4 py-2 text-sm font-semibold text-crimson transition hover:bg-crimson/20"
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                <p className="text-sm text-ink-soft">
+                  This shelf is empty. Open any title and use{' '}
+                  <span className="font-medium text-gold">Add to list</span>, or search for one.
+                </p>
+              )}
+              {!itemsError && (
+                <button
+                  onClick={() => setCommandOpen(true)}
+                  className="mt-4 rounded-xl border border-gold bg-gold/15 px-4 py-2 text-sm font-semibold text-gold transition hover:bg-gold/25"
+                >
+                  Find titles
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -70,6 +70,8 @@ export default function StatusBoardView() {
   const [data, setData] = useState<BoardResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** A bulk action that failed — shown in its own banner, not silently lost. */
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const [sort, setSort] = useState<BoardSort>('updated')
   const [group, setGroup] = useState<GroupBy>('status')
@@ -178,9 +180,12 @@ export default function StatusBoardView() {
       return
     }
     setBulkBusy(true)
+    setActionError(null)
     try {
       await bulkUpdateStatus([...selectedIds], status)
       setSelectedIds(new Set())
+    } catch (e) {
+      setActionError((e as Error).message || 'Could not update those titles')
     } finally {
       setBulkBusy(false)
     }
@@ -189,6 +194,7 @@ export default function StatusBoardView() {
   const applyBulkCompletion = async (iso: string) => {
     if (!selectedIds.size) return
     setBulkBusy(true)
+    setActionError(null)
     try {
       const queue = [...selectedIds]
       const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
@@ -201,6 +207,8 @@ export default function StatusBoardView() {
       await loadLibrary()
       await loadStats()
       setSelectedIds(new Set())
+    } catch (e) {
+      setActionError((e as Error).message || 'Could not set the completion date')
     } finally {
       setBulkBusy(false)
     }
@@ -507,6 +515,18 @@ export default function StatusBoardView() {
         </div>
       )}
 
+      {actionError && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-crimson/30 bg-crimson/10 px-4 py-3 text-xs text-crimson-soft">
+          <span>Could not update those titles: {actionError}</span>
+          <button
+            onClick={() => setActionError(null)}
+            className="rounded-lg border border-crimson/40 px-2.5 py-1 font-semibold transition hover:bg-crimson/20"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Grouped rows */}
       <div className="flex flex-col gap-6">
         {/* Column header, so the fixed tracks read as a table rather than
@@ -637,6 +657,8 @@ function BoardRowItem({
   const [completionOpen, setCompletionOpen] = useState(false)
   const [completionDate, setCompletionDate] = useState('')
   const [completionBusy, setCompletionBusy] = useState(false)
+  /** A failed completion write, shown in the inline editor itself. */
+  const [completionError, setCompletionError] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -671,11 +693,14 @@ function BoardRowItem({
   const saveCompletion = async () => {
     if (!completionDate || completionBusy) return
     setCompletionBusy(true)
+    setCompletionError(null)
     try {
       await api.library.setCompletion(row.libraryId, fromDateInput(completionDate))
       await loadLibrary()
       await loadStats()
       setCompletionOpen(false)
+    } catch (e) {
+      setCompletionError((e as Error).message || 'Could not set the completion date')
     } finally {
       setCompletionBusy(false)
     }
@@ -880,6 +905,9 @@ function BoardRowItem({
           <p className="mt-2 text-[10px] leading-relaxed text-ink-dim">
             Updates the latest completion instead of adding a duplicate.
           </p>
+          {completionError && (
+            <p className="mt-2 text-[10px] leading-relaxed text-crimson">{completionError}</p>
+          )}
           <div className="mt-2.5 flex justify-end gap-1.5">
             <button
               onClick={() => setCompletionOpen(false)}
